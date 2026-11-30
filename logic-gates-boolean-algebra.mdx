@@ -391,61 +391,206 @@ The 7 ns is typical. Design with the data sheet maximum, about 15 ns per gate at
 
 The 74HCT series accepts the input levels of TTL, an older logic family.
 
-## Exercises
+## Engineering problems
 
 <InArticleAd />
 
+The problems write the logic of machines: the start condition of a press, an alarm for two level switches that disagree, a pump rule that a technician wrote too long, a tank fill controller on a K-map, and the time a signal needs to pass through a chain of gates.
 
-### Exercise 1: Truth Table Completion
+### Problem 1: The start condition of a press
 
-Complete the truth table for $Y = A \cdot \overline{B} + \overline{A} \cdot B$ (this is XOR):
+A hydraulic press may start only when the door is closed, the guard is closed, the emergency stop is not pressed and the start button is pressed. The safety note on the drawing gives the stop rule instead: "stop when the door is open OR the guard is open OR the e-stop is pressed".
 
-| A | B | $\overline{A}$ | $\overline{B}$ | $A \cdot \overline{B}$ | $\overline{A} \cdot B$ | Y |
-|---|---|---|---|---|---|---|
-| 0 | 0 | ? | ? | ? | ? | ? |
-| 0 | 1 | ? | ? | ? | ? | ? |
-| 1 | 0 | ? | ? | ? | ? | ? |
-| 1 | 1 | ? | ? | ? | ? | ? |
+```text
+  D: door closed   ──►┌───────┐
+  G: guard closed  ──►│       │
+  E: e-stop        ──►│ logic ├──► RUN
+  S: start button  ──►│       │
+                      └───────┘
+```
+
+**Given:**
+- Inputs are 1 when: D door closed, G guard closed, E e-stop pressed, S start pressed
+- Stop rule: $\overline{D} + \overline{G} + E$
+
+**Find:** RUN as an expression with only AND and NOT, the number of input cases, and the number of cases in which the press runs.
 
 <details>
 <summary>**Solution**</summary>
 
-| A | B | $\overline{A}$ | $\overline{B}$ | $A \cdot \overline{B}$ | $\overline{A} \cdot B$ | Y |
-|---|---|---|---|---|---|---|
-| 0 | 0 | 1 | 1 | 0 | 0 | 0 |
-| 0 | 1 | 1 | 0 | 0 | 1 | 1 |
-| 1 | 0 | 0 | 1 | 1 | 0 | 1 |
-| 1 | 1 | 0 | 0 | 0 | 0 | 0 |
+<Steps>
 
-This confirms the XOR truth table.
+1. **Invert the stop rule.** The press may run when the stop rule is false:
+
+   $$\text{RUN} = \overline{\overline{D} + \overline{G} + E} \cdot S$$ ✅
+
+2. **De Morgan.** The NOT of an OR is the AND of the NOTs, and $\overline{\overline{D}} = D$:
+
+   $$\text{RUN} = D \cdot G \cdot \overline{E} \cdot S$$ ✅
+
+3. **Count the cases.** Four inputs give $2^4 = 16$ cases. ✅
+
+4. **Count the cases that run.** An AND is 1 in one case only: D = 1, G = 1, E = 0, S = 1. Checked by trying all 16. ✅
+
+5. **Answer and check.** $\text{RUN} = D \cdot G \cdot \overline{E} \cdot S$. <span data-check="16" data-tol="0" data-label="Input cases" /> <span data-check="1" data-tol="0" data-label="Cases in which the press runs" /> The common mistake keeps the OR: $D + G + \overline{E}$ would run with the door open as soon as the guard is closed. On a real press the e-stop contact opens when pressed, so a broken wire also reads as "pressed" and stops the machine, and the logic sits in a safety relay, not in plain gates. ✅
+
+</Steps>
 
 </details>
 
-### Exercise 2: Boolean Simplification
+### Problem 2: Two level switches that disagree
 
-Simplify: $Y = ABC + AB\overline{C} + A\overline{B}C$
+A fuel tank has two float switches at the same height, so that one failed switch can be found. The monitor raises an alarm when the two switches give different values.
+
+**Given:**
+- Switches A and B, each 1 when it floats
+- Alarm: $Y = A\overline{B} + \overline{A}B$
+- Parts: 74HC04 (NOT), 74HC08 (AND), 74HC32 (OR), 74HC86 (XOR)
+
+**Find:** the truth table, the number of cases that raise the alarm, and the number of gates with NOT, AND and OR compared with one XOR gate.
 
 <details>
 <summary>**Solution**</summary>
 
-1. Group first two terms: $Y = AB(C + \overline{C}) + A\overline{B}C$
-2. Simplify: $Y = AB + A\overline{B}C$
-3. Factor out $A$: $Y = A(B + \overline{B}C)$
-4. Apply the absorption law ($B + \overline{B}C = B + C$): $Y = A(B + C)$
-5. Expand if needed: $Y = AB + AC$
+<Steps>
+
+1. **The truth table.**
+
+   | A | B | $\overline{A}$ | $\overline{B}$ | $A\overline{B}$ | $\overline{A}B$ | Y |
+   |---|---|---|---|---|---|---|
+   | 0 | 0 | 1 | 1 | 0 | 0 | 0 |
+   | 0 | 1 | 1 | 0 | 0 | 1 | 1 |
+   | 1 | 0 | 0 | 1 | 1 | 0 | 1 |
+   | 1 | 1 | 0 | 0 | 0 | 0 | 0 |
+
+   ✅
+
+2. **Read it.** Y is 1 when the switches differ: this is XOR. Two of the four cases raise the alarm. ✅
+
+3. **Gates as written.** Two NOT, two AND and one OR: five gates on three chips. ✅
+
+4. **Gates as XOR.** One gate of a 74HC86. ✅
+
+5. **Answer and check.** <span data-check="2" data-tol="0" data-label="Cases that raise the alarm" /> <span data-check="5" data-tol="0" data-label="Gates with NOT, AND and OR" /> <span data-check="1" data-tol="0" data-label="Gates with XOR" /> The alarm finds one failed switch, but not two switches stuck at the same value. A third switch, or a check that each switch changes during a fill, finds that case. ✅
+
+</Steps>
 
 </details>
 
-### Exercise 3: Apply De Morgan's Theorem
+### Problem 3: A pump rule written too long
 
-Rewrite using only AND and NOT operations: $Y = \overline{A + B + C}$
+A transfer pump moves water to a roof tank. A technician wrote the rule from three cases on a site visit. A is 1 when the supply tank has water (so the pump does not run dry), B is 1 when the roof tank is low, and C is 1 when an operator asks for water.
+
+**Given:**
+- Rule as written: $Y = ABC + AB\overline{C} + A\overline{B}C$
+- Each term is a 3-input AND; the three terms go into a 3-input OR
+
+**Find:** the simplest expression, the number of cases in which the pump runs, and the number of gates before and after.
 
 <details>
 <summary>**Solution**</summary>
 
-Apply De Morgan's theorem: $Y = \overline{A} \cdot \overline{B} \cdot \overline{C}$
+<Steps>
 
-In C: `y = ~a & ~b & ~c;`
+1. **Join the first two terms.** $ABC + AB\overline{C} = AB(C + \overline{C}) = AB$. ✅
+
+2. **Factor out A.** $Y = AB + A\overline{B}C = A(B + \overline{B}C)$. ✅
+
+3. **Absorption.** $B + \overline{B}C = B + C$, so
+
+   $$Y = A(B + C)$$ ✅
+
+4. **Check by enumeration.** Both forms give 1 for ABC = 101, 110 and 111, and 0 for the other five cases: three cases run the pump. ✅
+
+5. **Answer and check.** $Y = A(B + C)$: water in the supply tank, and either the roof tank is low or someone asks. <span data-check="3" data-tol="0" data-label="Cases in which the pump runs" /> <span data-check="6" data-tol="0" data-label="Gates as written" /> <span data-check="2" data-tol="0" data-label="Gates after simplification" /> As written: two NOT, three AND and one OR. After: one OR and one AND. The short form also reads as the rule the plant needs. ✅
+
+</Steps>
+
+</details>
+
+### Problem 4: A tank fill controller on a K-map
+
+A pump fills a tank from a well. Sensor L is 1 when the water is above the low mark, and H is 1 when it is above the high mark. M is 1 when an operator asks for a top-up, and F is 1 when the motor overload trips. The pump must run with no fault when the tank is below the low mark, or when the operator asks and the tank is not full. Water cannot be above the high mark and below the low mark, so H = 1 with L = 0 cannot happen.
+
+```text
+             ┌───────────┐
+  H sensor ─►│  high     │
+             │           │
+  L sensor ─►│  low      │
+             └─────▲─────┘
+                   │
+  well ───► pump P ┘
+```
+
+**Given:**
+- Inputs F, L, H, M; output P (1 = pump runs)
+- H = 1 with L = 0: a case that cannot happen
+
+**Find:** the K-map, the number of cases that run the pump, the number of cases that cannot happen, and the simplest expression. Then decide what the pump should do if a broken low sensor gives L = 0 with H = 1.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **Fill the map.** Rows are FL and columns are HM, both in Gray code order. X marks a case that cannot happen.
+
+   | FL \ HM | 00 | 01 | 11 | 10 |
+   |---|---|---|---|---|
+   | 00 | 1 | 1 | X | X |
+   | 01 | 0 | 1 | 0 | 0 |
+   | 11 | 0 | 0 | 0 | 0 |
+   | 10 | 0 | 0 | X | X |
+
+   ✅
+
+2. **Count.** Three cells are 1 and four are X. ✅
+
+3. **Group with the X cells as 1.** The whole FL = 00 row is a group of four: $\overline{F}\,\overline{L}$. The two 1s in column 01 for FL = 00 and 01 give $\overline{F}\,\overline{H}M$.
+
+   $$P = \overline{F}\,\overline{L} + \overline{F}\,\overline{H}M$$ ✅
+
+4. **Group with the X cells as 0.** The 1s are the pair FL = 00, HM = 00 and 01, which gives $\overline{F}\,\overline{L}\,\overline{H}$, and the same column pair as before:
+
+   $$P = \overline{F}\,\overline{H}(\overline{L} + M)$$ ✅
+
+5. **Answer and check.** <span data-check="3" data-tol="0" data-label="Cases that run the pump" /> <span data-check="4" data-tol="0" data-label="Cases that cannot happen" /> Both expressions agree on all 12 cases that can happen; checked by enumeration. With the first one, a low sensor whose wire breaks (L = 0) while the tank is full (H = 1) runs the pump and floods the tank. Choose $P = \overline{F}\,\overline{H}(\overline{L} + M)$: it needs only one OR and one 3-input AND, and the high sensor always stops the pump. The case L = 0 with H = 1 should also raise a sensor fault alarm. ✅
+
+</Steps>
+
+</details>
+
+### Problem 5: How fast can the compare logic run?
+
+On a CNC axis card, a 74HC comparator checks the encoder count against a target and its result is stored by a flip-flop on every clock edge. The longest path from the counter to the flip-flop passes through four gates. The card was designed for a 20 MHz clock.
+
+**Given:**
+- Four gates in the longest path
+- 74HC delay per gate: 7 ns typical, 15 ns data sheet maximum (25 °C)
+- Clock: 20 MHz
+
+**Find:** the clock period, the path delay with typical and with maximum values, and the highest clock frequency with maximum values.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **Clock period.**
+
+   $$T = \frac{1}{20 \times 10^6} = 50\ \text{ns}$$ ✅
+
+2. **Typical delay.** $4 \times 7 = 28$ ns, which fits in 50 ns. ✅
+
+3. **Maximum delay.** $4 \times 15 = 60$ ns, which does not fit. ✅
+
+4. **Highest clock with maximum values.**
+
+   $$f_{max} = \frac{1}{60 \times 10^{-9}} = 16.7\ \text{MHz}$$ ✅
+
+5. **Answer and check.** <span data-check="50" data-unit="ns" data-label="Clock period" /> <span data-check="28" data-unit="ns" data-label="Typical path delay" /> <span data-check="60" data-unit="ns" data-label="Maximum path delay" /> <span data-check="16.7" data-unit="MHz" data-label="Highest clock" /> The card passes on the bench, where gates are near typical, and can fail in a hot cabinet. Run it at 16 MHz or less, or cut the path to three gates ($3 \times 15 = 45$ ns, under 50 ns). The flip-flop's setup time also needs a few nanoseconds of the period. ✅
+
+</Steps>
 
 </details>
 
