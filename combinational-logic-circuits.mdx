@@ -408,51 +408,185 @@ The circuit is simple but slow for wide numbers. Modern processors use carry-loo
 | 11 (3) | 01 (1) | 100 (4) |
 | 11 (3) | 11 (3) | 110 (6) |
 
-## Exercises
+## Engineering problems
 
 <InArticleAd />
 
+The problems use multiplexers, decoders, encoders and adders where a machine or a monitoring box needs them: a manual and auto switch for a pump, one ADC for six probes, one valve at a time on a dosing skid, an alarm panel that reports the worst alarm, and a counter sum that does not fit.
 
-### Exercise 1: Design a 2-to-4 Decoder
+### Problem 1: Manual or auto for a pump
 
-Write the Boolean expressions for all four outputs of a 2-to-4 decoder. Then draw how you would build it using only 74HC04 (NOT) and 74HC08 (AND) ICs, listing which pins you would use.
+A borehole pump is switched by a hand switch in manual mode and by a level controller in auto mode. A selector switch S chooses: S = 0 is manual, S = 1 is auto. A 2-to-1 multiplexer passes the chosen signal to the pump contactor.
+
+**Given:**
+- $D_0$: hand switch, $D_1$: level controller, S: mode selector
+- Multiplexer: $Y = \overline{S} \cdot D_0 + S \cdot D_1$
+
+**Find:** the output for S = 1, $D_0$ = 1, $D_1$ = 0, and the number of gates in the multiplexer.
 
 <details>
 <summary>**Solution**</summary>
 
-$$Y_0 = \overline{A_1} \cdot \overline{A_0}$$
-$$Y_1 = \overline{A_1} \cdot A_0$$
-$$Y_2 = A_1 \cdot \overline{A_0}$$
-$$Y_3 = A_1 \cdot A_0$$
+<Steps>
 
-Use 74HC04 gates 1 and 2 to create $\overline{A_0}$ and $\overline{A_1}$. Then use all four AND gates from one 74HC08: gate 1 for $Y_0$, gate 2 for $Y_1$, gate 3 for $Y_2$, gate 4 for $Y_3$.
+1. **Put in the values.** $\overline{S} = 0$, so the first term is $0 \cdot 1 = 0$. ✅
+
+2. **Second term.** $S \cdot D_1 = 1 \cdot 0 = 0$. ✅
+
+3. **Output.** $Y = 0 + 0 = 0$: the pump is off. In auto mode the hand switch has no effect, and the level controller says "off". ✅
+
+4. **Count the gates.** One NOT for $\overline{S}$, two AND and one OR: four gates. ✅
+
+5. **Answer and check.** <span data-check="0" data-tol="0" data-label="Output Y" /> <span data-check="4" data-tol="0" data-label="Gates in the multiplexer" /> Check from the table: S = 1 passes $D_1$, which is 0. A technician who leaves the hand switch on cannot override the level controller in auto, which is the reason for the selector. ✅
+
+</Steps>
 
 </details>
 
-### Exercise 2: 8-to-1 Multiplexer
+### Problem 2: One ADC for six temperature probes
 
-How many select lines does an 8-to-1 multiplexer need? Write the Boolean expression for the output in terms of $D_0$ through $D_7$ and select lines $S_2$, $S_1$, $S_0$.
+A cold store monitor has six temperature probes and one ADC input. A multiplexer chip with 8 inputs connects one probe at a time. After each change of channel, the firmware waits 10 µs for the signal to settle, then the conversion takes 20 µs.
+
+```text
+  T0 ──►┌───────┐
+  T1 ──►│  8:1  │
+  T2 ──►│  MUX  ├──► ADC ──► MCU
+  ...   │       │
+  T5 ──►│       │
+        └───┬───┘
+            ▲
+            │ S2 S1 S0 from MCU pins
+```
+
+**Given:**
+- Six probes on inputs $D_0$ to $D_5$ of an 8-to-1 multiplexer
+- Settling: 10 µs; conversion: 20 µs, per channel
+
+**Find:** the number of select lines, the select code (as a decimal number) for probe T5, the expression for the output, the time for one scan of all six probes and the scans per second.
 
 <details>
 <summary>**Solution**</summary>
 
-3 select lines ($\lceil \log_2 8 \rceil = 3$).
+<Steps>
 
-$$Y = \overline{S_2}\,\overline{S_1}\,\overline{S_0} \cdot D_0 + \overline{S_2}\,\overline{S_1}\,S_0 \cdot D_1 + \overline{S_2}\,S_1\,\overline{S_0} \cdot D_2 + \overline{S_2}\,S_1\,S_0 \cdot D_3$$
-$$+ S_2\,\overline{S_1}\,\overline{S_0} \cdot D_4 + S_2\,\overline{S_1}\,S_0 \cdot D_5 + S_2\,S_1\,\overline{S_0} \cdot D_6 + S_2\,S_1\,S_0 \cdot D_7$$
+1. **Select lines.** $\lceil \log_2 8 \rceil = 3$. Two lines choose only four inputs, which is too few for six probes. ✅
 
-Each term is a 4-input AND gate. The eight AND outputs feed into an 8-input OR tree.
+2. **Code for T5.** $S_2 S_1 S_0 = 101$, which is 5. ✅
+
+3. **Output expression.** Each term is a 4-input AND:
+
+   $$Y = \overline{S_2}\,\overline{S_1}\,\overline{S_0} D_0 + \overline{S_2}\,\overline{S_1} S_0 D_1 + \overline{S_2} S_1 \overline{S_0} D_2 + \overline{S_2} S_1 S_0 D_3$$
+   $$+ S_2 \overline{S_1}\,\overline{S_0} D_4 + S_2 \overline{S_1} S_0 D_5 + S_2 S_1 \overline{S_0} D_6 + S_2 S_1 S_0 D_7$$ ✅
+
+4. **Scan time.**
+
+   $$t_{scan} = 6 \times (10 + 20) = 180\ \mu\text{s}, \qquad \frac{1}{180 \times 10^{-6}} = 5556\ \text{scans per second}$$ ✅
+
+5. **Answer and check.** <span data-check="3" data-tol="0" data-label="Select lines" /> <span data-check="5" data-tol="0" data-label="Select code for T5" /> <span data-check="180" data-unit="µs" data-label="One scan" /> <span data-check="5556" data-unit="scans/s" data-label="Scans per second" /> A cold room changes in minutes, so one scan a second is plenty; the time left lets the firmware average 16 or more conversions per probe to remove noise. Inputs $D_6$ and $D_7$ are unused: tie them to ground so a wrong code reads 0 and not noise. ✅
+
+</Steps>
 
 </details>
 
-### Exercise 3: Adder Overflow
+### Problem 3: One valve at a time on a dosing skid
 
-What is the maximum sum a 4-bit ripple carry adder can produce? What happens if both inputs are 1111 (15)?
+A water treatment skid doses four chemicals. Two chemicals must never flow into the line at the same time, so the four valve drivers are fed from a 2-to-4 decoder: whatever the firmware does, only one output can be active.
+
+```text
+        ┌─────────┐
+  A1 ──►│ 2-to-4  ├── Y0 ──► valve 0
+  A0 ──►│ decoder ├── Y1 ──► valve 1
+        │         ├── Y2 ──► valve 2
+        │         ├── Y3 ──► valve 3
+        └─────────┘
+```
+
+**Given:**
+- Address $A_1 A_0$ from two MCU pins
+- Parts: 74HC04 (six NOT gates), 74HC08 (four 2-input AND gates)
+
+**Find:** the four output expressions, the gates and chips you need, and the valve that opens for $A_1 A_0 = 10$.
 
 <details>
 <summary>**Solution**</summary>
 
-The maximum 4-bit sum is $15 + 15 = 30$. In binary: $S_3 S_2 S_1 S_0 = 1110$ with $C_{out} = 1$. The full result is 5 bits: $11110_2 = 30$. The carry-out serves as the fifth bit. If you only look at the 4-bit sum ($1110_2 = 14$), you get the wrong answer. This is what "overflow" means: the result does not fit in the output width.
+<Steps>
+
+1. **Expressions.** One AND per output:
+
+   $$Y_0 = \overline{A_1}\,\overline{A_0}, \quad Y_1 = \overline{A_1} A_0, \quad Y_2 = A_1 \overline{A_0}, \quad Y_3 = A_1 A_0$$ ✅
+
+2. **Gates.** Two NOT gates (74HC04 gates 1 and 2) for $\overline{A_0}$ and $\overline{A_1}$; four AND gates, all of one 74HC08. Two chips. Tie the inputs of the four unused NOT gates to ground. ✅
+
+3. **The valve for 10.** Only $Y_2 = 1 \cdot 1 = 1$; the other three terms each contain a 0. Valve 2 opens. ✅
+
+4. **Why hardware.** Two outputs at 1 would need two different addresses at the same moment, which two wires cannot carry. The rule "one valve at a time" holds even when the firmware has a bug. ✅
+
+5. **Answer and check.** <span data-check="6" data-tol="0" data-label="Gates used" /> <span data-check="2" data-tol="0" data-label="Chips" /> <span data-check="2" data-tol="0" data-label="Valve for code 10" /> The decoder always opens one valve. For a state with all valves shut, add an enable input to each AND gate (a 74HC11 has 3-input ANDs), or use a 74HC138, whose enable inputs hold every output off. ✅
+
+</Steps>
+
+</details>
+
+### Problem 4: An alarm panel that shows the worst alarm
+
+A compressor house has four alarms: $D_0$ door open, $D_1$ low oil level, $D_2$ high discharge temperature and $D_3$ fire. A 4-to-2 priority encoder sends the number of the worst active alarm to a display and to the monitoring device.
+
+**Given:**
+- Priority: the highest-numbered active input wins
+- At one moment: $D_3 D_2 D_1 D_0 = 0110$
+
+**Find:** expressions for $A_1$, $A_0$ and Valid; the code shown at that moment (as a decimal number) and the value of Valid; then the code with no alarm.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **$A_1$.** It is 1 when the winner is 2 or 3, that is when $D_3$ or $D_2$ is active: $A_1 = D_3 + D_2$. ✅
+
+2. **$A_0$.** It is 1 when the winner is 3, or 1. Input 1 wins only when $D_3$ and $D_2$ are off: $A_0 = D_3 + \overline{D_2} D_1$. Checked against the table for all 15 cases with an input active. ✅
+
+3. **Valid.** $V = D_3 + D_2 + D_1 + D_0$. ✅
+
+4. **At 0110.** $A_1 = 0 + 1 = 1$; $A_0 = 0 + 0 \cdot 1 = 0$. The code is 10, which is 2: high temperature. The low oil alarm is also on but hidden. V = 1. ✅
+
+5. **Answer and check.** <span data-check="2" data-tol="0" data-label="Code shown" /> <span data-check="1" data-tol="0" data-label="Valid" /> With no alarm, $A_1 A_0 = 00$ and V = 0. Without V, "no alarm" and "door open" would both show 0. The encoder shows only the worst alarm, so the monitoring device should also read all four lines: when the hot compressor is fixed, the low oil alarm must still be on record. ✅
+
+</Steps>
+
+</details>
+
+### Problem 5: Adding two counts that do not fit
+
+A bottling line has two filling heads. Each head counts bottles in a 4-bit counter, and a 4-bit ripple carry adder gives the total every few seconds. In one interval both counters reach 15. A full adder has a carry delay of two gate delays, 7 ns each.
+
+**Given:**
+- Inputs: $1111_2 + 1111_2$
+- Carry delay: $t_{carry} = 2 \times 7$ ns per full adder
+
+**Find:** the true sum, the 4-bit sum the adder shows without its carry, the worst-case carry delay of the 4-bit adder and of a 16-bit ripple adder.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **True sum.** $15 + 15 = 30 = 11110_2$: five bits. ✅
+
+2. **The 4-bit sum.** $S_3 S_2 S_1 S_0 = 1110 = 14$, with $C_4 = 1$. Read without the carry, 30 bottles show as 14. ✅
+
+3. **Carry delay, 4 bits.**
+
+   $$t = 4 \times 14 = 56\ \text{ns}$$ ✅
+
+4. **Carry delay, 16 bits.**
+
+   $$t = 16 \times 14 = 224\ \text{ns}$$ ✅
+
+5. **Answer and check.** <span data-check="30" data-tol="0" data-label="True sum" /> <span data-check="14" data-tol="0" data-label="4-bit sum without the carry" /> <span data-check="56" data-unit="ns" data-label="4-bit carry delay" /> <span data-check="224" data-unit="ns" data-label="16-bit carry delay" /> Use $C_4$ as the fifth bit, or add the counts in the microcontroller in a 16-bit variable. Check: 14 + 16 (the carry's weight) = 30. Even 224 ns is far below a few seconds, so speed is not the problem here; the width is. ✅
+
+</Steps>
 
 </details>
 
