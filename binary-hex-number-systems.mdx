@@ -469,102 +469,198 @@ Every pattern reads the register, changes only the masked bits, and writes the r
 
 The read and the write are separate steps. If an interrupt changes another bit of the same register between them, the write puts the old value back and that change is lost, perhaps once in thousands of runs. Where an interrupt and the main program share a register, turn interrupts off around the change, or use a register made for it: on the STM32, `GPIOA->BSRR = (1 << 5);` sets pin 5 in one write and touches no other pin.
 
-## Practical Exercises
+## Engineering problems
 
 <InArticleAd />
 
+The problems read the numbers that a monitoring device and a machine controller pass around: a relay output register, the bytes from a temperature sensor, signed calibration trims, the time from a clock chip and a status byte from the safety switches.
 
-### Exercise 1: Base Conversion Table
+### Problem 1: Which relays are on?
 
-Fill in the missing values:
+A pump station controller drives 16 relays from port B of an STM32, one relay per pin. During a fault visit the debugger shows the port's output data register (ODR) as `0x00000A5F`. The service tool also wants the low 16 bits as a decimal number.
 
-| Decimal | Binary (8-bit) | Hexadecimal |
-|---------|----------------|-------------|
-| 42 | ? | ? |
-| ? | 1010 1010 | ? |
-| ? | ? | 0x7F |
-| 200 | ? | ? |
-| ? | 0110 0100 | ? |
+```text
+  ┌───────────┐  PB0 to PB15  ┌──────────┐
+  │    MCU    ├───────────────┤  relays  │
+  │ GPIOB ODR │  one pin each │ R0 to R15│
+  └───────────┘               └──────────┘
+```
 
-<details>
-<summary>**Solutions**</summary>
+**Given:**
+- ODR = `0x00000A5F`; bit $n$ drives relay R$n$; a 1 means the relay coil is on
 
-| Decimal | Binary (8-bit) | Hexadecimal |
-|---------|----------------|-------------|
-| 42 | 0010 1010 | 0x2A |
-| 170 | 1010 1010 | 0xAA |
-| 127 | 0111 1111 | 0x7F |
-| 200 | 1100 1000 | 0xC8 |
-| 100 | 0110 0100 | 0x64 |
-
-</details>
-
-### Exercise 2: Two's Complement
-
-Find the 8-bit two's complement representation of these signed values:
-
-1. -1
-2. -128
-3. -42
-4. -100
-
-<details>
-<summary>**Solutions**</summary>
-
-1. -1: invert `0000 0001` to `1111 1110`, add 1 = `1111 1111` = `0xFF`
-2. -128: `1000 0000` = `0x80` (the most negative 8-bit signed value)
-3. -42: invert `0010 1010` to `1101 0101`, add 1 = `1101 0110` = `0xD6`
-4. -100: invert `0110 0100` to `1001 1011`, add 1 = `1001 1100` = `0x9C`
-
-</details>
-
-### Exercise 3: Decode a Register Value
-
-An STM32 GPIO output data register (ODR) reads `0x00000A5F`. Which pins (0 through 15) are high?
+**Find:** the relays that are on, how many there are, and the value of the low 16 bits in decimal.
 
 <details>
 <summary>**Solution**</summary>
 
-Focus on the lower 16 bits: `0x0A5F`
+<Steps>
 
-Convert to binary: `0000 1010 0101 1111`
+1. **Keep the low 16 bits.** Port B has 16 pins, so only `0x0A5F` matters. ✅
 
-Number the bits from the right, starting at 0, and list the positions that hold a 1:
+2. **One nibble per hex digit.** `0x0A5F` = `0000 1010 0101 1111`. ✅
 
-- `1111` (bits 3 to 0): pins 0, 1, 2, 3
-- `0101` (bits 7 to 4): pins 4, 6
-- `1010` (bits 11 to 8): pins 9, 11
-- `0000` (bits 15 to 12): none
+3. **Read the bits from the right, starting at 0.**
+   - `1111` (bits 3 to 0): R0, R1, R2, R3
+   - `0101` (bits 7 to 4): R4, R6
+   - `1010` (bits 11 to 8): R9, R11
+   - `0000` (bits 15 to 12): none ✅
 
-Pins high: 0, 1, 2, 3, 4, 6, 9, 11.
+4. **Decimal value.**
+
+   $$10 \times 16^2 + 5 \times 16 + 15 = 2560 + 80 + 15 = 2655$$ ✅
+
+5. **Answer and check.** Relays R0, R1, R2, R3, R4, R6, R9 and R11 are on. <span data-check="8" data-unit="relays" data-tol="0" data-label="Relays that are on" /> <span data-check="2655" data-tol="0" data-label="Low 16 bits in decimal" /> Check by adding the powers of two: $1 + 2 + 4 + 8 + 16 + 64 + 512 + 2048 = 2655$. ✅
+
+</Steps>
 
 </details>
 
-### Exercise 4: Bit Manipulation in C
+### Problem 2: Temperature bytes from a freezer probe
 
-Write C expressions to:
+A DS18B20 probe in a cold room sends its reading as two bytes, low byte first. The reading is a 16-bit two's complement number in steps of 0.0625 °C. One reading arrives as `0x91`, `0x01`. A probe in the freezer sends `0x5E`, `0xFF`.
 
-1. Set bits 4 and 7 of register `REG` without changing other bits.
-2. Clear bits 0 through 3 of register `REG` without changing other bits.
-3. Check if bit 5 of register `STATUS` is set.
-4. Extract bits [7:4] from register `DATA` as a value from 0 to 15.
+```text
+              1st byte     2nd byte
+  DS18B20 ───► 0x91 ─────► 0x01 ───► MCU
+              (low)        (high)
+```
+
+**Given:**
+- Byte order: low byte first
+- Format: 16-bit two's complement, 0.0625 °C per step
+- Cold room bytes: `0x91`, `0x01`; freezer bytes: `0x5E`, `0xFF`
+
+**Find:** the raw value and the temperature for each probe.
 
 <details>
-<summary>**Solutions**</summary>
+<summary>**Solution**</summary>
 
-```c
-// 1. Set bits 4 and 7
-REG |= (1 << 4) | (1 << 7);   // or: REG |= 0x90;
+<Steps>
 
-// 2. Clear bits 0-3
-REG &= ~0x0F;                  // or: REG &= 0xFFFFFFF0;
+1. **Join the cold room bytes.** The high byte goes on the left: `0x0191`. Its top bit is 0, so it is positive.
 
-// 3. Check bit 5
-if (STATUS & (1 << 5)) { /* bit 5 is set */ }
+   $$0x0191 = 1 \times 256 + 9 \times 16 + 1 = 401$$ ✅
 
-// 4. Extract bits [7:4]
-uint8_t value = (DATA >> 4) & 0x0F;
+2. **Cold room temperature.**
+
+   $$T = 401 \times 0.0625 = 25.0625\ ^\circ\text{C}$$ ✅
+
+3. **Join the freezer bytes.** `0xFF5E` has its top bit set, so it is negative. As an unsigned number it is 65374, and the signed value is $65374 - 65536 = -162$. ✅
+
+4. **Freezer temperature.**
+
+   $$T = -162 \times 0.0625 = -10.125\ ^\circ\text{C}$$ ✅
+
+5. **Answer and check.** <span data-check="401" data-tol="0" data-label="Cold room raw value" /> <span data-check="25.06" data-unit="°C" data-label="Cold room temperature" /> <span data-check="-162" data-tol="0" data-label="Freezer raw value" /> <span data-check="-10.125" data-unit="°C" data-tol="0.01" data-label="Freezer temperature" /> If the code joins the freezer bytes as unsigned, it shows $65374 \times 0.0625 = 4085.9$ °C, a value no freezer can have. Read sensor data into an `int16_t`. If the bytes are joined in the wrong order, the cold room value becomes `0x9101`, which is negative: a cold room at 25 °C would show far below zero. ✅
+
+</Steps>
+
+</details>
+
+### Problem 3: Signed trims for a current sensor
+
+A motor current sensor has an offset. The controller stores one signed 8-bit trim per channel in EEPROM. Channel A needs a trim of -42 steps and channel B needs -100 steps. Later the firmware copies each trim into an `int16_t`.
+
+**Given:**
+- Trims: -42 and -100, stored as 8-bit two's complement
+- The 16-bit copy is sign-extended
+
+**Find:** the stored byte for each trim in hex and as an unsigned decimal number, and the 16-bit copy of the -100 trim in hex and as an unsigned decimal number.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **-42.** 42 is `0010 1010`. Invert: `1101 0101`. Add 1: `1101 0110` = `0xD6` = 214. ✅
+
+2. **-100.** 100 is `0110 0100`. Invert: `1001 1011`. Add 1: `1001 1100` = `0x9C` = 156. ✅
+
+3. **Check with the short way.** An 8-bit code for $-x$ is $256 - x$: $256 - 42 = 214$ and $256 - 100 = 156$. ✅
+
+4. **Sign extension.** The sign bit of `0x9C` is 1, so the new upper byte is all ones: `0xFF9C`. As an unsigned number, $65536 - 100 = 65436$. ✅
+
+5. **Answer and check.** <span data-check="214" data-tol="0" data-label="Stored byte for -42" /> <span data-check="156" data-tol="0" data-label="Stored byte for -100" /> <span data-check="65436" data-tol="0" data-label="16-bit copy of -100, unsigned" /> If the copy were filled with zeros, `0x009C` would read as +156 and the motor current would be off by 256 steps. Sign extension keeps the value at -100. ✅
+
+</Steps>
+
+</details>
+
+### Problem 4: A time stamp from the clock chip
+
+A water pump logger stamps each start with the time from a DS3231 clock chip, which stores time in BCD. At one start the registers read hours `0x23`, minutes `0x47` and seconds `0x59`. A new technician reads them as plain binary. Later the logger must set an alarm for 18 hours.
+
+**Given:**
+- Hours `0x23`, minutes `0x47`, seconds `0x59`, all in BCD
+- Alarm: 18 hours, to be written in BCD
+
+**Find:** the real time, the minutes that the faulty binary reading shows, and the byte for 18 hours as a decimal number.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **Read BCD.** Each hex digit is one decimal digit: `0x23` is 23, `0x47` is 47, `0x59` is 59. The time is 23:47:59. ✅
+
+2. **The faulty reading.** As binary, `0x47` is $4 \times 16 + 7 = 71$. The log would show 71 minutes, which cannot exist. Hours read as 35 and seconds as 89. ✅
+
+3. **Write 18 in BCD.** Tens digit 1, units digit 8: `0001 1000` = `0x18`. ✅
+
+4. **That byte in decimal.**
+
+   $$0x18 = 1 \times 16 + 8 = 24$$ ✅
+
+5. **Answer and check.** Real time 23:47:59. <span data-check="71" data-tol="0" data-label="Minutes in the faulty reading" /> <span data-check="24" data-tol="0" data-label="Byte for 18 hours, in decimal" /> With `binary_to_bcd(18)`: 18 / 10 is 1 in integer division, $1 \ll 4 = 16$, and $18 \bmod 10 = 8$, so the result is 24. A minutes value above 59 in a log is the sign of a BCD value read as binary. ✅
+
+</Steps>
+
+</details>
+
+### Problem 5: Reading the safety switches from one byte
+
+A press brake reads its guard switches into one status byte. Bit 0 is the door switch, bit 1 the light guard and bit 2 the emergency stop chain; each is 1 when safe. Bit 3 is air pressure OK. Bits 7 to 4 hold the speed setting from a 4-bit selector. The firmware also drives two relays on bits 4 and 7 of an output register `REG`. One morning `STATUS` reads `0xB5`.
+
+```text
+  door switch     ──► bit 0    ─┐
+  light guard     ──► bit 1     │
+  e-stop chain    ──► bit 2     ├──► STATUS
+  air pressure OK ──► bit 3     │
+  speed selector  ──► bits 7:4 ─┘
 ```
+
+**Given:**
+- `STATUS` = `0xB5`
+- The press may start only when bits 0, 1 and 2 are all 1
+- Relays on bits 4 and 7 of `REG`; bits 0 to 3 of `REG` must be cleared at start
+
+**Find:** C expressions to test the three safety bits, set the two relay bits, clear bits 0 to 3 and get the speed; then the value of `STATUS & 0x07`, the speed setting and the relay mask in decimal.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **The expressions.**
+
+   ```c
+   if ((STATUS & 0x07) == 0x07) { /* door, guard and e-stop all safe */ }
+   REG |= (1 << 4) | (1 << 7);          // relays on: mask 0x90
+   REG &= ~0x0F;                        // clear bits 0 to 3
+   uint8_t speed = (STATUS >> 4) & 0x0F; // bits 7:4
+   ```
+   ✅
+
+2. **Test the safety bits.** `0xB5` = `1011 0101`. The low three bits are `101`, so `STATUS & 0x07` = 5, not 7. ✅
+
+3. **Which switch?** Bit 1 is 0: the light guard is not clear. The press must not start. ✅
+
+4. **Speed and mask.** Bits 7 to 4 are `1011` = 11. The relay mask is `1001 0000` = $128 + 16 = 144$. ✅
+
+5. **Answer and check.** <span data-check="5" data-tol="0" data-label="STATUS & 0x07" /> <span data-check="11" data-tol="0" data-label="Speed setting" /> <span data-check="144" data-tol="0" data-label="Relay mask in decimal" /> A test written as `if (STATUS & 0x07)` would pass with any one switch safe, and the press would start with the guard open. Compare with the full mask, never with "not zero". ✅
+
+</Steps>
 
 </details>
 
