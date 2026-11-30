@@ -422,85 +422,210 @@ The 12 cycles are the best case. An interrupt arrives later than this when:
 
 So the worst case is the longest handler of higher priority, plus the longest time interrupts are off, plus the 12 cycles. That is the number to compare with your deadline.
 
-## Exercises
+## Engineering problems
 
 <InArticleAd />
 
+The problems follow the processor inside a machine controller: the instructions that combine alarm bits, how fast an overcurrent interrupt can act, the stack of a logger, a buzzer pin written safely, and the speed of a loop that drives a relay board.
 
-### Exercise 1: Instruction Trace
+### Problem 1: Combining alarm bits, one instruction at a time
 
-The following ARM assembly code executes. Trace the register values after each instruction:
+A technician single-steps the code that combines two alarm words in a pump controller. R0 holds the alarm bits from the motor (10, `1010`) and R1 the mask of alarms that are switched on (3, `0011`). The Cortex-M3 has a 3-stage pipeline and runs at 72 MHz.
 
 ```asm
-MOV R0, #10     ; R0 = ?
-MOV R1, #3      ; R1 = ?
-ADD R2, R0, R1  ; R2 = ?
-SUB R3, R0, R1  ; R3 = ?
-AND R4, R0, R1  ; R4 = ?
+MOV R0, #10     ; alarm bits
+MOV R1, #3      ; mask
+ADD R2, R0, R1
+SUB R3, R0, R1
+AND R4, R0, R1  ; alarms that count
 ```
+
+**Given:**
+- Five single-cycle instructions, in a row, no branches
+- 3-stage pipeline: the first instruction ends after 3 cycles, then one ends each cycle
+- Clock: 72 MHz
+
+**Find:** R2, R3 and R4 after the code, the cycles from the first fetch to the end of the last instruction, and that time in nanoseconds.
 
 <details>
 <summary>**Solution**</summary>
 
-| Instruction | R0 | R1 | R2 | R3 | R4 |
-|------------|----|----|----|----|-----|
-| MOV R0, #10 | 10 | - | - | - | - |
-| MOV R1, #3 | 10 | 3 | - | - | - |
-| ADD R2, R0, R1 | 10 | 3 | 13 | - | - |
-| SUB R3, R0, R1 | 10 | 3 | 13 | 7 | - |
-| AND R4, R0, R1 | 10 | 3 | 13 | 7 | 2 |
+<Steps>
 
-For AND: 10 = `1010`, 3 = `0011`, AND = `0010` = 2.
+1. **ADD and SUB.** $R2 = 10 + 3 = 13$; $R3 = 10 - 3 = 7$. ✅
+
+2. **AND.** `1010` AND `0011` = `0010`: $R4 = 2$. Only alarm bit 1 is both active and switched on. ✅
+
+3. **Cycles.** The first instruction takes 3 cycles and each of the other four adds one:
+
+   $$3 + 4 = 7\ \text{cycles}$$ ✅
+
+4. **Time.**
+
+   $$t = \frac{7}{72 \times 10^6} = 97.2\ \text{ns}$$ ✅
+
+5. **Answer and check.** <span data-check="13" data-tol="0" data-label="R2" /> <span data-check="7" data-tol="0" data-label="R3" /> <span data-check="2" data-tol="0" data-label="R4" /> <span data-check="7" data-tol="0" data-label="Cycles" /> <span data-check="97.2" data-unit="ns" data-label="Time" /> Without the pipeline, five instructions of three stages each would take 15 cycles. The trace in the debugger shows 13, 7 and 2 in R2 to R4; R0 and R1 stay 10 and 3, because each instruction writes only its first register. ✅
+
+</Steps>
 
 </details>
 
-### Exercise 2: Memory-Mapped I/O
+### Problem 2: How fast can the overcurrent interrupt act?
 
-On an STM32F103, GPIOB base address is `0x40010C00`. The ODR offset is `0x0C`. Write a C expression that sets pin PB5 high without changing other pins.
+A motor drive on a 72 MHz STM32F103 has an overcurrent comparator on an interrupt pin. Its handler must switch off the drive within 5 µs of the event. Two other interrupts exist: USART1 at priority 1 and TIM2 at priority 2; the overcurrent interrupt gets priority 0. On Cortex-M a lower number is a higher priority.
+
+**Given:**
+- Entry: 12 cycles, plus 6 cycles of Flash wait states
+- The firmware turns interrupts off for at most 180 cycles
+- Deadline: 5 µs
+
+**Find:** which of USART1 and TIM2 runs first when both arrive together, the best-case entry time, and the worst-case time before the overcurrent handler starts with priority 0; then the worst case if the overcurrent interrupt had priority 2, behind a USART1 handler that runs up to 2 µs.
 
 <details>
 <summary>**Solution**</summary>
 
-```c
-volatile uint32_t *gpiob_odr = (volatile uint32_t *)(0x40010C00 + 0x0C);
-*gpiob_odr |= (1 << 5);
-```
+<Steps>
 
-Or using the CMSIS/HAL headers:
+1. **Order.** USART1 (priority 1) runs first; TIM2 (priority 2) waits until it returns. ✅
 
-```c
-GPIOB->ODR |= (1 << 5);
-```
+2. **Best case.**
 
-The `|=` (OR) operation sets bit 5 without changing other bits. The address `0x40010C0C` routes through the bus matrix to APB2, then to the GPIOB peripheral, then to the ODR register.
+   $$t = \frac{12}{72 \times 10^6} = 167\ \text{ns}$$ ✅
+
+3. **Worst case at priority 0.** Priority 0 preempts every handler, so only the time with interrupts off delays it:
+
+   $$t = \frac{180 + 12 + 6}{72 \times 10^6} = 2.75\ \mu\text{s}$$ ✅
+
+4. **Worst case at priority 2.** It must also wait for a USART1 handler that is running:
+
+   $$t = 2 + \frac{180 + 18}{72} = 2 + 2.75 = 4.75\ \mu\text{s}$$ ✅
+
+5. **Answer and check.** <span data-check="167" data-unit="ns" data-label="Best-case entry" /> <span data-check="2.75" data-unit="µs" data-label="Worst case at priority 0" /> <span data-check="4.75" data-unit="µs" data-label="Worst case at priority 2" /> At priority 0 there is 2.25 µs of margin; at priority 2 only 0.25 µs, before the handler has done any work. Give the protection the highest priority, keep sections with interrupts off short, and for a hard limit let the comparator switch off the drive directly (many timers have a break input for this), with the interrupt only recording the event. ✅
+
+</Steps>
 
 </details>
 
-### Exercise 3: Stack Depth
+### Problem 3: The stack of a logger
 
-A function `foo()` has 3 local `uint32_t` variables and calls `bar()`, which has 2 local `uint32_t` variables. Ignoring saved registers and alignment padding, how many bytes of stack space do these two functions use together?
+In a data logger, `log_sample()` has three `uint32_t` locals and saves R4 and LR on entry. It calls `crc16()`, which has two `uint32_t` locals and saves R4 and LR. While `crc16()` runs, a timer interrupt arrives: the hardware pushes 8 registers, and the handler uses 16 bytes of its own.
+
+```text
+  high address
+  ┌───────────────────────────┐
+  │ log_sample: saved R4, LR  │
+  ├───────────────────────────┤
+  │ log_sample: 3 locals      │
+  ├───────────────────────────┤
+  │ crc16: saved R4, LR       │
+  ├───────────────────────────┤
+  │ crc16: 2 locals           │
+  ├───────────────────────────┤
+  │ interrupt: 8 registers    │
+  ├───────────────────────────┤
+  │ timer handler             │
+  └───────────────────────────┘ ◄── SP, deepest
+  low address
+```
+
+**Given:**
+- Registers and `uint32_t` values: 4 bytes each
+- Saved registers: 2 per function; interrupt frame: 8 registers; handler: 16 bytes
+
+**Find:** the stack of the two functions counting only their locals, and the deepest stack with the saved registers and the interrupt.
 
 <details>
 <summary>**Solution**</summary>
 
-`foo()`: $3 \times 4 = 12$ bytes.
+<Steps>
 
-`bar()`: $2 \times 4 = 8$ bytes.
+1. **Locals only.** $3 \times 4 + 2 \times 4 = 12 + 8 = 20$ bytes. ✅
 
-Total stack depth when `bar()` is executing (called from `foo()`): $12 + 8 = 20$ bytes.
+2. **Saved registers.** Two per function: $2 \times 2 \times 4 = 16$ bytes. ✅
 
-In practice, the compiler also saves the return address (LR) in `foo()`, may push callee-saved registers, and adds padding for alignment, so the actual usage is somewhat more.
+3. **Interrupt.** Frame $8 \times 4 = 32$ bytes, handler 16 bytes: 48 bytes. ✅
+
+4. **Deepest stack.**
+
+   $$20 + 16 + 48 = 84\ \text{bytes}$$ ✅
+
+5. **Answer and check.** <span data-check="20" data-unit="bytes" data-tol="0" data-label="Locals only" /> <span data-check="84" data-unit="bytes" data-tol="0" data-label="Deepest stack" /> The locals are less than a quarter of the real use. A single `char line[128]` in `log_sample()` would add 128 bytes, more than all of this together, which is why buffers belong in static memory on a small MCU. Measure the real value with the pattern fill from the stack section, after the device has run every interrupt. ✅
+
+</Steps>
 
 </details>
 
-### Exercise 4: Interrupt Priority
+### Problem 4: Switching a buzzer pin safely
 
-Two interrupts fire simultaneously: TIM2 (priority 2) and USART1 (priority 1). On Cortex-M, lower priority numbers mean higher priority. Which handler executes first?
+An alarm panel drives a buzzer on PB5 of an STM32F103. A timer interrupt switches a relay on PB6 of the same port. GPIOB starts at `0x40010C00`; the output register ODR is at offset `0x0C`, and the set and reset register BSRR at offset `0x10`. Writing 1 to bit $n$ of BSRR sets pin $n$; writing 1 to bit $n + 16$ resets it.
+
+**Given:**
+- GPIOB base `0x40010C00`; ODR offset `0x0C`; BSRR offset `0x10`
+- Buzzer: PB5; relay: PB6, changed in an interrupt
+
+**Find:** the C code that sets PB5 through ODR, the mask as a decimal number, the risk of that code, the BSRR offset as a decimal number, and the value to write to BSRR to switch the buzzer off, as a decimal number.
 
 <details>
 <summary>**Solution**</summary>
 
-USART1 (priority 1) executes first because it has a lower priority number, meaning higher priority. TIM2 (priority 2) stays pending and is serviced after USART1's handler returns. A lower-priority interrupt never preempts a higher-priority handler.
+<Steps>
+
+1. **Through ODR.**
+
+   ```c
+   *(volatile uint32_t *)(0x40010C00 + 0x0C) |= (1 << 5);   // or GPIOB->ODR |= (1 << 5);
+   ```
+   The mask is `1 << 5` = 32. ✅
+
+2. **The risk.** `|=` is three steps: read ODR, OR the bit, write ODR. If the timer interrupt changes PB6 between the read and the write, the write puts back the old PB6: the relay change is lost. ✅
+
+3. **BSRR.** Offset `0x10` = 16. One write sets or resets a pin and leaves the others alone, so there is nothing to lose. ✅
+
+4. **Buzzer off.** Bit $5 + 16 = 21$: $2^{21} = 2{,}097{,}152$ (`0x00200000`).
+
+   ```c
+   GPIOB->BSRR = (1 << 5);    // buzzer on
+   GPIOB->BSRR = (1 << 21);   // buzzer off
+   ```
+   ✅
+
+5. **Answer and check.** <span data-check="32" data-tol="0" data-label="Mask for PB5" /> <span data-check="16" data-tol="0" data-label="BSRR offset" /> <span data-check="2097152" data-tol="0" data-label="BSRR value for buzzer off" /> The fault with `|=` shows only when the interrupt lands in a window of a few cycles, so it may appear once a week in the field and never on the bench. Use BSRR whenever an interrupt and the main loop share a port. ✅
+
+</Steps>
+
+</details>
+
+### Problem 5: How fast does a software loop run?
+
+The firmware of a relay board shifts data into a 74HC595 by toggling the clock pin in a loop, with no SPI peripheral. Each pass of the loop toggles SRCLK once: three single-cycle instructions and one branch back, which is taken. On the Cortex-M3, a taken branch costs 1 cycle plus a pipeline flush of 2 cycles. The code runs from memory with no wait states at 72 MHz.
+
+**Given:**
+- Per pass: 3 single-cycle instructions and one taken branch
+- Taken branch: 1 + 2 cycles
+- Clock: 72 MHz
+
+**Find:** the cycles per pass, the time per pass, and the frequency of SRCLK.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **Cycles per pass.** $3 + (1 + 2) = 6$ cycles. ✅
+
+2. **Time per pass.**
+
+   $$t = \frac{6}{72 \times 10^6} = 83.3\ \text{ns}$$ ✅
+
+3. **SRCLK frequency.** One full clock period is two passes (one high, one low):
+
+   $$f = \frac{1}{2 \times 83.3\ \text{ns}} = 6\ \text{MHz}$$ ✅
+
+4. **Share lost to the branch.** The flush takes 2 of the 6 cycles, a third of the loop. ✅
+
+5. **Answer and check.** <span data-check="6" data-unit="cycles" data-tol="0" data-label="Cycles per pass" /> <span data-check="83.3" data-unit="ns" data-label="Time per pass" /> <span data-check="6" data-unit="MHz" data-label="SRCLK frequency" /> A 74HC595 at 5 V accepts a clock of about 25 MHz, so 6 MHz is safe. With 2 Flash wait states the loop slows down, and the speed changes with the compiler options; the SPI peripheral gives a fixed clock and frees the CPU. ✅
+
+</Steps>
 
 </details>
 
