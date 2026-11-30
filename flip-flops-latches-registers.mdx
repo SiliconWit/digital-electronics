@@ -421,60 +421,178 @@ A processor's register file is a set of parallel load registers (16 registers of
            Data Bus [31:0]
 ```
 
-## Exercises
+## Engineering problems
 
 <InArticleAd />
 
+The problems use flip-flops, latches and shift registers in machines: a clean count from a bouncing limit switch, a reject tracker on a conveyor, relays and panel lamps on two 74HC595 chips, and the fastest clock a path between two flip-flops allows.
 
-### Exercise 1: Shift Register Timing
+### Problem 1: A clean count from a bouncing limit switch
 
-You have a 4-bit shift register initialized to `0000`. The data input sequence is: 1, 1, 0, 1, 0, 1 (applied before each clock pulse). What are the register contents ($Q_3 Q_2 Q_1 Q_0$) after each of the 6 clock pulses?
+A press counts its strokes with a lever limit switch. The switch has a common contact, a normally closed contact (NC) and a normally open contact (NO). The counter counts falling edges on the NO line. The count is wrong, so a technician looks at the lines on a scope: when the lever moves, the common contact leaves NC cleanly, then touches NO five times in 1.7 ms before it rests there. The fix is a NAND SR latch: NO drives the active-low set input and NC the active-low reset input, each with a 10 kΩ pull-up to 5 V.
+
+```text
+  NC (R)   ___|‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾
+
+  NO (S)   ‾‾‾‾‾|__|‾|__|‾|_|‾|_|‾|____
+
+  Q        _____|‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾
+```
+
+**Given:**
+- NO touches 5 times during the bounce, which lasts 1.7 ms
+- NC opens once, with no bounce, before NO is first touched
+- NAND SR latch: inputs act at 0 and rest at 1; S = R = 1 holds
+
+**Find:** the count for one stroke without the latch (falling edges of NO) and with the latch (rising edges of Q), and why the latch ignores the bounce.
 
 <details>
 <summary>**Solution**</summary>
 
-| Clock | Data In | Q3 | Q2 | Q1 | Q0 |
-|-------|---------|----|----|----|----|
-| 0 (init) | - | 0 | 0 | 0 | 0 |
-| 1 | 1 | 0 | 0 | 0 | 1 |
-| 2 | 1 | 0 | 0 | 1 | 1 |
-| 3 | 0 | 0 | 1 | 1 | 0 |
-| 4 | 1 | 1 | 1 | 0 | 1 |
-| 5 | 0 | 1 | 0 | 1 | 0 |
-| 6 | 1 | 0 | 1 | 0 | 1 |
+<Steps>
 
-Note: data enters at Q0 and shifts toward Q3.
+1. **Without the latch.** Each touch pulls NO to 0, and each bounce lets the pull-up bring it back to 1. Five touches give five falling edges: one stroke counts as five. ✅
+
+2. **When NC opens.** R goes to 1 and S is still 1: the latch holds its reset state, Q = 0. ✅
+
+3. **First touch of NO.** S goes to 0: the latch sets, Q = 1. ✅
+
+4. **The bounces.** Each time the contact lifts, S returns to 1 while R is also 1. That is the hold row: Q stays 1. The later touches set a latch that is already set. Q changes once. ✅
+
+5. **Answer and check.** <span data-check="5" data-tol="0" data-label="Counts without the latch" /> <span data-check="1" data-tol="0" data-label="Counts with the latch" /> The latch works because the contact never touches both NC and NO at the same moment: during a bounce it is between them, and between them both inputs rest at 1. With a 2-pin switch (NO only) this trick is not possible; use an RC filter into a Schmitt trigger input, or sample the pin every millisecond in firmware and accept a new level only after several equal samples. ✅
+
+</Steps>
 
 </details>
 
-### Exercise 2: 74HC595 Bit Order
+### Problem 2: Tracking rejects on a conveyor
 
-You send the byte `0x55` (binary `01010101`) MSB-first to a 74HC595. Which LEDs (Q0 through Q7) are on?
+A camera inspects bottle caps on a conveyor. The reject air jet is three bottle pitches after the camera. A 4-bit shift register tracks the bad bottles: on each clock (one per bottle pitch), the camera result goes into $Q_0$, where 1 means a bad cap, and the bits move toward $Q_3$. The jet fires when $Q_3 = 1$.
+
+```text
+  camera          air jet
+    ▼                ▼
+  ──o────o────o────o────► conveyor
+    Q0   Q1   Q2   Q3
+```
+
+**Given:**
+- Register starts at 0000
+- Camera results for bottles 1 to 6: 1, 1, 0, 1, 0, 1
+
+**Find:** the register $Q_3 Q_2 Q_1 Q_0$ after each of the six clocks, its value after clock 6 as a decimal number, and the number of times the jet fires in these six clocks.
 
 <details>
 <summary>**Solution**</summary>
 
-MSB first means bit 7 is shifted in first and ends up at Q7. Bit 0 is shifted in last and ends up at Q0.
+<Steps>
 
-- Q7 = 0, Q6 = 1, Q5 = 0, Q4 = 1, Q3 = 0, Q2 = 1, Q1 = 0, Q0 = 1
+1. **Shift in the results.** Data enters at $Q_0$ and moves toward $Q_3$:
 
-LEDs on Q0, Q2, Q4, Q6 are on. LEDs on Q1, Q3, Q5, Q7 are off. This creates an alternating on/off pattern.
+   | Clock | Data in | $Q_3$ | $Q_2$ | $Q_1$ | $Q_0$ |
+   |---|---|---|---|---|---|
+   | 0 (start) | none | 0 | 0 | 0 | 0 |
+   | 1 | 1 | 0 | 0 | 0 | 1 |
+   | 2 | 1 | 0 | 0 | 1 | 1 |
+   | 3 | 0 | 0 | 1 | 1 | 0 |
+   | 4 | 1 | 1 | 1 | 0 | 1 |
+   | 5 | 0 | 1 | 0 | 1 | 0 |
+   | 6 | 1 | 0 | 1 | 0 | 1 |
+
+   ✅
+
+2. **Value after clock 6.** $0101_2 = 5$. ✅
+
+3. **When the jet fires.** $Q_3 = 1$ after clocks 4 and 5. ✅
+
+4. **Which bottles.** A result reaches $Q_3$ three clocks after it enters: after clock 4 it is bottle 1, after clock 5 bottle 2. Bottles 4 and 6 are still in the register and are rejected at clocks 7 and 9. ✅
+
+5. **Answer and check.** <span data-check="5" data-tol="0" data-label="Register after clock 6" /> <span data-check="2" data-tol="0" data-label="Jet firings in six clocks" /> Four of the six bottles are bad and each is rejected once. The clock must come from a sensor on the conveyor (one pulse per pitch), not from a timer: if the belt slows, a timer clock would fire the jet at the wrong bottle. ✅
+
+</Steps>
 
 </details>
 
-### Exercise 3: Cascaded Shift Registers
+### Problem 3: Relays and panel lamps on two shift registers
 
-You have two 74HC595s daisy-chained (16 outputs total). You want to display `0xA5B3` on the 16 LEDs. In what order do you shift the bits, and which byte goes first?
+A pump room controller drives 8 relays and 8 panel lamps with two 74HC595 chips in a chain. Chip 1, nearest the MCU, drives the relays; chip 2, fed from Q7' of chip 1, drives the lamps. Both share SRCLK and RCLK. The firmware sends bytes MSB first, and each bit takes 1 µs.
+
+```text
+               ┌────────┐ Q7'  ┌────────┐
+  MCU: SER ───►│ chip 1 ├─────►│ chip 2 │
+  SRCLK, RCLK ►│ relays │      │ lamps  │
+               └────────┘      └────────┘
+```
+
+**Given:**
+- Relay pattern: `0xB3`; lamp pattern: `0xA5`
+- 1 µs per bit, then one RCLK pulse
+
+**Find:** which byte to send first, the outputs that are on in each chip, the number of relays and of lamps that are on, and the time to send both bytes.
 
 <details>
 <summary>**Solution**</summary>
 
-Shift out the MSB of the entire 16-bit value first. The first byte shifted (`0xA5`) will end up in the second chip (farther from the MCU), and the second byte shifted (`0xB3`) will end up in the first chip (closest to the MCU).
+<Steps>
 
-Shift order: `0xA5` first (8 clock pulses), then `0xB3` (8 more clock pulses), then pulse RCLK once.
+1. **Order.** The first byte sent is pushed through chip 1 into chip 2. Send the lamp byte `0xA5` first, then the relay byte `0xB3`, then pulse RCLK once. ✅
 
-Chip 1 (closest to MCU) displays Q7..Q0 = `0xB3` = `10110011`.
-Chip 2 (farther from MCU) displays Q7..Q0 = `0xA5` = `10100101`.
+2. **Relays.** `0xB3` = `1011 0011`: Q7, Q5, Q4, Q1 and Q0 of chip 1 are on, five relays. ✅
+
+3. **Lamps.** `0xA5` = `1010 0101`: Q7, Q5, Q2 and Q0 of chip 2 are on, four lamps. ✅
+
+4. **Time.**
+
+   $$t = 16 \times 1\ \mu\text{s} = 16\ \mu\text{s}$$ ✅
+
+5. **Answer and check.** <span data-check="5" data-tol="0" data-label="Relays on" /> <span data-check="4" data-tol="0" data-label="Lamps on" /> <span data-check="16" data-unit="µs" data-label="Time to send both bytes" /> Pulse RCLK only once, after all 16 bits. A pulse after the first byte would put the lamp pattern on the relays for a moment, and a relay that must stay off could click. Tie OE through a pull-up and drive it low after the first full update, so the relays stay off while the MCU starts. ✅
+
+</Steps>
+
+</details>
+
+### Problem 4: The fastest clock between two flip-flops
+
+On a conveyor sorter card, a flip-flop A stores a sensor bit. Two gates decide the gate position and a flip-flop B stores the decision. Both flip-flops share one clock. The values below are the largest the data sheets allow.
+
+```text
+       ┌────┐  ┌──┐  ┌──┐  ┌────┐
+  D ──►│ FF ├─►│G1├─►│G2├─►│ FF ├──► Q
+       │ A  │  └──┘  └──┘  │ B  │
+       └─▲──┘              └─▲──┘
+  CLK ───┴───────────────────┘
+```
+
+**Given:**
+- Flip-flop A, clock to Q: 20 ns
+- Each gate: 15 ns
+- Flip-flop B setup time: 14 ns; hold time: 3 ns
+- Planned clock: 20 MHz
+
+**Find:** the shortest clock period the path allows, the highest clock frequency, and whether 20 MHz works.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **What must fit in one period.** After a clock edge, Q of A changes, the two gates respond, and the new value must be at B a setup time before the next edge:
+
+   $$T_{min} = t_{CQ} + 2 t_{gate} + t_{su}$$ ✅
+
+2. **Put in the values.**
+
+   $$T_{min} = 20 + 2 \times 15 + 14 = 64\ \text{ns}$$ ✅
+
+3. **Highest frequency.**
+
+   $$f_{max} = \frac{1}{64 \times 10^{-9}} = 15.6\ \text{MHz}$$ ✅
+
+4. **The planned clock.** 20 MHz has a period of 50 ns, which is 14 ns too short. ✅
+
+5. **Answer and check.** <span data-check="64" data-unit="ns" data-label="Shortest period" /> <span data-check="15.6" data-unit="MHz" data-label="Highest clock" /> 20 MHz does not work. Run at 15 MHz or less, or remove a gate (49 ns, 20.4 MHz, with no margin). Hold time is not a problem here: the fastest change at B comes at least 20 ns after the edge, far more than 3 ns. The sensor bit itself is not tied to the clock, so it should pass through two flip-flops in a row before flip-flop A uses it. ✅
+
+</Steps>
 
 </details>
 
