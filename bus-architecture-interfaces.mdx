@@ -594,7 +594,7 @@ An ESP32 (3.3 V) must drive a 5 V relay board built on a 74HC595, and read the e
 </details>
 
 :::tip[Instrument it]
-A logic analyzer shows the bus on the bench. In a deployed device, the microcontroller itself can count what happens on the bus: how often a sensor answers, how often a device gives a NACK, how long a transfer takes. An [ESP32 or STM32](/education/sensor-actuator-interfacing-stm32/) on the bus can report these counts to [a broker you run](/education/iot-systems/mqtt-broker-setup-secure-connection/). A failing sensor or a weak pull-up then appears as a rising error count before the device stops working.
+A logic analyzer shows the bus on the bench; in a deployed device the microcontroller itself can count what happens on it. Have the firmware count how often each I2C sensor answers, how often a device returns a NACK and how long a transfer takes, and report those counts with the readings. A failing sensor, a loose connector or a weak pull-up then appears as a rising error count weeks before the device stops working. Send the counts to any MQTT broker you run; [siliconwit.io](https://siliconwit.io), our monitoring service, keeps them and alerts you when a count starts to climb.
 :::
 
 ## How This Connects to Embedded Programming

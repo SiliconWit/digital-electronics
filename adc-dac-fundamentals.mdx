@@ -527,7 +527,7 @@ A ventilation controller on an ATmega328P (16 MHz, 5 V) makes a 0 to 5 V speed r
 </details>
 
 :::tip[Instrument it]
-When you monitor a machine, the sampling rate decides which faults you can see. A bearing fault that makes a tone near 5 kHz needs at least 10 kHz. A slower rate does not only hide the fault. It moves the tone to a wrong frequency, and you read it as something else. Choose the rate from the fault you want to find. Then an [MCU's ADC](/education/sensor-actuator-interfacing-stm32/) can capture it and report what it finds.
+When you monitor a machine, the sampling rate decides which faults you can see. A bearing fault that makes a tone near 5 kHz needs a rate of at least 10 kHz, and in practice 25 kHz, from an accelerometer such as an ADXL1002 stud-mounted near the bearing. A slower rate does not only hide the fault; it moves the tone to a wrong frequency, and you read it as something else. Choose the rate from the fault you want to find, then build the [machine condition monitor](/build/machine-condition-monitor/), which samples fast on the board and reports only the features that matter.
 :::
 
 ## How This Connects to Embedded Programming

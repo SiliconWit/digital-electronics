@@ -612,7 +612,7 @@ A packing machine puts 12 bottles in each carton. A photo sensor gives one pulse
 </details>
 
 :::tip[Instrument it]
-A counter clocked by an event is a frequency meter, which is how you turn the world's spinning and pulsing things into numbers. Point an IR-slot or Hall sensor at a rotating shaft and feed its pulses into a microcontroller's capture timer; with one pulse per turn, the count per second times 60 is the RPM (a count of 25 in one second is 1500 RPM). An [ESP32 or STM32](/education/sensor-actuator-interfacing-stm32/) does the capture in hardware, and the live RPM or frequency can go over MQTT to a broker you run, or to [siliconwit.io](https://siliconwit.io), our monitoring service, which keeps the record so a fan slowing down or a belt starting to slip is caught early; it works with any MQTT client.
+A counter clocked by an event is a frequency meter, which is how you turn spinning and pulsing things into numbers. Mount an A3144 Hall sensor a few millimetres from a small magnet on a shaft, or an IR slot sensor across a slotted disc, and feed its pulses to the capture timer of an ESP32 or STM32; with one pulse per turn, 25 counts in one second is 1500 RPM. A fan that slows or a belt that starts to slip shows as a speed that falls under the same load. Any logger can keep the speed; [siliconwit.io](https://siliconwit.io), our monitoring service, keeps the record and alerts you when it falls.
 :::
 
 ## How This Connects to Embedded Programming
