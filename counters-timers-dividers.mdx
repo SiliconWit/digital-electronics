@@ -390,60 +390,224 @@ Connect the two halves of the 74HC393 in cascade for an 8-bit divider:
 
 If you feed in 1 kHz, pin 8 outputs approximately 3.9 Hz ($1000 / 256$), which is slow enough to see an LED blink.
 
-## Exercises
+## Engineering problems
 
 <InArticleAd />
 
+The problems count real pulses: water through a flow meter, an encoder on a motor shaft, the tick that paces a vibration sensor and a motor's PWM, the one-second wake-up of a data logger, and bottles into cartons.
 
-### Exercise 1: Counter Timing
+### Problem 1: Counting water with a flow meter
 
-A 4-bit synchronous counter runs at 10 MHz. How long does it take to count from 0 to 15 and overflow back to 0?
+A borehole monitor measures water with a Hall effect flow meter that gives 450 pulses per litre. The pulses clock a 16-bit timer of the microcontroller, which counts them in hardware. On a normal day the flow is 12 L/min for 24 hours.
 
-<details>
-<summary>**Solution**</summary>
-
-The counter needs 16 clock pulses to go from 0 back to 0. At 10 MHz, each clock period is 100 ns. Total time: $16 \times 100 \text{ ns} = 1.6\,\mu\text{s}$.
-
-</details>
-
-### Exercise 2: Prescaler Calculation
-
-Your MCU runs at 72 MHz. You need a timer that overflows every 1 ms (1 kHz overflow rate). The timer is 16-bit (counts 0 to 65,535). What prescaler and auto-reload value would you use?
-
-<details>
-<summary>**Solution**</summary>
-
-Timer clock after prescaler: $f_{timer} = \frac{72{,}000{,}000}{PSC + 1}$
-
-Overflow period: $T = \frac{(ARR + 1)}{f_{timer}}$
-
-We want $T = 1 \text{ ms} = 0.001 \text{ s}$.
-
-Choose $PSC = 71$: $f_{timer} = \frac{72{,}000{,}000}{72} = 1{,}000{,}000 \text{ Hz} = 1 \text{ MHz}$
-
-Then: $ARR + 1 = f_{timer} \times T = 1{,}000{,}000 \times 0.001 = 1000$
-
-So $ARR = 999$.
-
-Timer counts from 0 to 999 at 1 MHz, overflowing every 1 ms.
-
-```c
-TIM2->PSC = 71;
-TIM2->ARR = 999;
+```text
+  flow meter         ┌──────────────┐
+  450 pulses/L ─────►│ timer input  │
+                     │ 16-bit count │
+                     └──────────────┘
 ```
 
-</details>
+**Given:**
+- Meter: 450 pulses per litre
+- Flow: 12 L/min
+- Counter: 16 bits, 0 to 65,535
 
-### Exercise 3: Frequency Division
-
-You have a 32.768 kHz crystal oscillator (commonly used for RTC). How many divider stages do you need to get a 1 Hz signal?
+**Find:** the pulse frequency, the pulses and litres in one day, and how long the 16-bit counter runs before it overflows.
 
 <details>
 <summary>**Solution**</summary>
 
-$32{,}768 = 2^{15}$
+<Steps>
 
-You need 15 divider stages (15 flip-flops) to divide 32,768 Hz down to 1 Hz. This is exactly why 32.768 kHz crystals are used for real-time clocks: a 15-bit binary counter produces a perfect 1 Hz output.
+1. **Pulse frequency.**
+
+   $$f = \frac{12 \times 450}{60} = 90\ \text{Hz}$$ ✅
+
+2. **Pulses in one day.**
+
+   $$N = 90 \times 86{,}400 = 7{,}776{,}000$$ ✅
+
+3. **Litres in one day.**
+
+   $$V = \frac{7{,}776{,}000}{450} = 17{,}280\ \text{L}$$ ✅
+
+4. **Time to overflow.** The counter holds 65,536 counts:
+
+   $$t = \frac{65{,}536}{90} = 728\ \text{s} \approx 12.1\ \text{min}$$ ✅
+
+5. **Answer and check.** <span data-check="90" data-unit="Hz" data-label="Pulse frequency" /> <span data-check="7776000" data-label="Pulses in one day" /> <span data-check="17280" data-unit="L" data-label="Litres in one day" /> <span data-check="728" data-unit="s" data-label="Time to overflow" /> Check: 12 L/min for 1440 min is 17,280 L. The firmware must read the counter at least every 12 minutes and add the change to a 32-bit total, or count the overflow interrupts. A 32-bit total holds 4,294,967,296 pulses, about 1.5 years at this flow. ✅
+
+</Steps>
+
+</details>
+
+### Problem 2: Reading a ripple counter on a moving shaft
+
+An encoder with 1024 pulses per turn is on a conveyor motor that turns at 1500 rpm. Its pulses clock an 8-bit ripple counter made of the two halves of a 74HC393, and the microcontroller reads the eight outputs. Each stage responds 10 ns after its clock. The reads are not tied to the encoder pulses.
+
+```text
+  CLK   __|‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾
+
+  Q0    ‾‾‾‾‾|____________
+
+  Q1    ‾‾‾‾‾‾‾‾|_________
+
+  Q2    ‾‾‾‾‾‾‾‾‾‾‾|______
+
+  Q3    ______________|‾‾‾
+  count   7    6  4  0  8
+```
+
+**Given:**
+- Encoder: 1024 pulses per turn; motor: 1500 rpm
+- Ripple counter: 8 stages, 10 ns each
+- The firmware reads the counter 1000 times a second
+
+**Find:** the pulse frequency, the pulse period, the longest time the outputs need to settle, the chance that one read falls inside that time (in percent), and the wrong reads to expect each second.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **Pulse frequency.**
+
+   $$f = \frac{1024 \times 1500}{60} = 25{,}600\ \text{Hz}$$ ✅
+
+2. **Pulse period.**
+
+   $$T = \frac{1}{25{,}600} = 39.1\ \mu\text{s}$$ ✅
+
+3. **Settling time.** In the worst case (127 to 128, or 255 to 0) the change passes all eight stages:
+
+   $$t_s = 8 \times 10 = 80\ \text{ns}$$ ✅
+
+4. **Chance of a read in the window.**
+
+   $$p = \frac{80 \times 10^{-9}}{39.1 \times 10^{-6}} = 0.0020 = 0.20\ \%$$
+
+   With 1000 reads a second, about 2 reads a second can fall in a settling window. ✅
+
+5. **Answer and check.** <span data-check="25.6" data-unit="kHz" data-label="Pulse frequency" /> <span data-check="39.1" data-unit="µs" data-label="Pulse period" /> <span data-check="80" data-unit="ns" data-label="Settling time" /> <span data-check="0.20" data-unit="%" data-label="Chance of a read in the window" /> <span data-check="2" data-unit="reads/s" data-tol="0.5" data-label="Wrong reads each second" /> This is the upper limit: most changes pass only one or two stages, but a read during the 127 to 128 change can be off by up to 127. Read twice and accept only two equal values, or use a synchronous counter, or the timer of the microcontroller in encoder mode. ✅
+
+</Steps>
+
+</details>
+
+### Problem 3: A sample tick and a motor PWM from one clock
+
+A vibration monitor on a 72 MHz STM32 samples its sensor every 1 ms, paced by TIM2. On the same board, TIM3 drives a cooling fan with PWM at 20 kHz, with no prescaling, at 30 percent duty.
+
+**Given:**
+- Timer clock: 72 MHz; timers are 16-bit
+- TIM2: one update every 1 ms, with a 1 MHz count clock
+- TIM3: 20 kHz, PSC = 0, duty 30 percent
+- Division is by PSC + 1; the count period is ARR + 1
+
+**Find:** PSC and ARR for TIM2, and ARR and the compare value CCR for TIM3.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **TIM2 prescaler.**
+
+   $$PSC + 1 = \frac{72{,}000{,}000}{1{,}000{,}000} = 72 \quad \Rightarrow \quad PSC = 71$$ ✅
+
+2. **TIM2 reload.**
+
+   $$ARR + 1 = 1{,}000{,}000 \times 0.001 = 1000 \quad \Rightarrow \quad ARR = 999$$ ✅
+
+3. **TIM3 reload.**
+
+   $$ARR + 1 = \frac{72{,}000{,}000}{20{,}000} = 3600 \quad \Rightarrow \quad ARR = 3599$$ ✅
+
+4. **TIM3 compare value.** The output is high while the count is below CCR:
+
+   $$CCR = 0.30 \times 3600 = 1080$$ ✅
+
+5. **Answer and check.** <span data-check="71" data-tol="0" data-label="TIM2 PSC" /> <span data-check="999" data-tol="0" data-label="TIM2 ARR" /> <span data-check="3599" data-tol="0" data-label="TIM3 ARR" /> <span data-check="1080" data-tol="0" data-label="TIM3 CCR" /> Both fit in 16 bits. Check: $72 \times 1000 / 72{,}000{,}000 = 1$ ms, and $3600 / 72{,}000{,}000 = 50$ µs, which is 20 kHz. The fan PWM has 3600 duty steps. In code:
+
+   ```c
+   TIM2->PSC = 71;   TIM2->ARR = 999;
+   TIM3->PSC = 0;    TIM3->ARR = 3599;  TIM3->CCR1 = 1080;
+   ```
+   ✅
+
+</Steps>
+
+</details>
+
+### Problem 4: A one-second wake-up for a data logger
+
+A solar data logger sleeps most of the time and wakes once a second to read its sensors. The clock comes from a 32.768 kHz watch crystal and a chain of toggle flip-flops. During a test, a technician puts a 74HC393 (8 stages) on the crystal output to see a slower signal on a cheap meter.
+
+**Given:**
+- Crystal: 32,768 Hz
+- Each toggle flip-flop divides by 2
+
+**Find:** the number of stages for 1 Hz, and the frequency at the last output of the 8-stage 74HC393.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **Write the crystal as a power of two.** $32{,}768 = 2^{15}$. ✅
+
+2. **Stages for 1 Hz.** Each stage halves the frequency, so 15 stages give $32{,}768 / 2^{15} = 1$ Hz. ✅
+
+3. **After 8 stages.**
+
+   $$f = \frac{32{,}768}{2^8} = 128\ \text{Hz}$$ ✅
+
+4. **Why this crystal.** No count is wasted and no reset logic is needed: a plain 15-stage binary counter gives exactly 1 Hz. ✅
+
+5. **Answer and check.** <span data-check="15" data-tol="0" data-label="Stages for 1 Hz" /> <span data-check="128" data-unit="Hz" data-label="Frequency after 8 stages" /> Check: 128 Hz needs 7 more halvings to reach 1 Hz, and $8 + 7 = 15$. A crystal error of 20 ppm makes the one-second wake-up drift by 1.7 s a day, which is fine for a logger that also checks a network time once a day. ✅
+
+</Steps>
+
+</details>
+
+### Problem 5: Twelve bottles to a carton
+
+A packing machine puts 12 bottles in each carton. A photo sensor gives one pulse per bottle to a 4-bit counter, and a gate resets the counter at once when it reaches 12. The reset pulse also tells the carton conveyor to move. The line runs at 3 bottles per second.
+
+```text
+            ┌─────────┐ Q3  ┌─────┐
+  sensor ──►│  4-bit  ├────►│     │
+            │ counter │ Q2  │ AND ├─┐
+            │         ├────►│     │ │
+            └────▲────┘     └─────┘ │
+                 └──── reset ◄──────┘
+```
+
+**Given:**
+- 4-bit counter with an asynchronous reset
+- Reset at the count 12 (1100)
+- 3 bottles per second
+
+**Find:** the gate inputs that detect 12, the number of states the counter uses, and the time between cartons.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **Pattern for 12.** $12 = 1100_2$: $Q_3 = 1$, $Q_2 = 1$. ✅
+
+2. **Is $Q_3 \cdot Q_2$ enough?** The counts with both bits at 1 are 12, 13, 14 and 15. The counter meets 12 first and is reset there, so the others are never reached. A 2-input AND of $Q_3$ and $Q_2$ is enough. ✅
+
+3. **States.** The counter shows 0 to 11 and passes through 12 for a few nanoseconds: 12 states, a modulo-12 counter. ✅
+
+4. **Time between cartons.**
+
+   $$t = \frac{12}{3} = 4\ \text{s}$$ ✅
+
+5. **Answer and check.** <span data-check="12" data-tol="0" data-label="States used" /> <span data-check="4" data-unit="s" data-label="Time between cartons" /> The reset pulse lasts only a few nanoseconds, too short to move a conveyor safely: let it set a latch or start a one-shot that holds the move signal for a known time. In a microcontroller timer, ARR = 11 in external clock mode gives the same modulo-12 count with no glitch. ✅
+
+</Steps>
 
 </details>
 
