@@ -323,74 +323,206 @@ That is about 11.8 bits of resolution ($\log_2 3600 \approx 11.8$), close to a 1
 
 Resolution is not accuracy. With the 10K and 100 nF filter above, the output ripples by about 41 mV peak to peak at 50 % duty, about 45 of those 0.9 mV steps (**check it** with an oscilloscope on AC coupling). For finer output, add a second RC stage and buffer it with an op-amp, since the 10K is in series with any load.
 
-## Practical Exercises
+## Engineering problems
 
 <InArticleAd />
 
+The problems turn sensor signals into numbers and numbers back into signals: a pressure reading from its ADC code, the bits a tank scale needs, a SAR conversion step by step, the sample rate for a bearing, and a speed reference from a PWM pin.
 
-### Exercise 1: ADC Voltage Calculation
+### Problem 1: A pressure reading from its ADC code
 
-Your STM32 has a 12-bit ADC with a 3.3V reference. The ADC reads a value of 2730. What is the input voltage?
+A compressor monitor reads a pressure transmitter that gives 0 to 3.3 V for 0 to 10 bar. The STM32 has a 12-bit ADC with a 3.3 V reference. One reading is 2730.
+
+**Given:**
+- ADC: 12 bits, $V_{ref} = 3.3$ V
+- Transmitter: 0 to 3.3 V for 0 to 10 bar
+- Code: 2730
+
+**Find:** the input voltage, the pressure, and the pressure step of one LSB.
 
 <details>
 <summary>**Solution**</summary>
 
-$$V_{in} = \frac{2730}{4096} \times 3.3 = 0.6665 \times 3.3 = 2.199\text{V}$$
+<Steps>
 
-In C:
+1. **Voltage.**
 
-```c
-float voltage = 2730.0f * 3.3f / 4096.0f;  // 2.199V
+   $$V_{in} = \frac{2730 \times 3.3}{4096} = 2.199\ \text{V}$$ ✅
+
+2. **Pressure.** The transmitter is linear, so the pressure is the same fraction of 10 bar:
+
+   $$p = \frac{2.199}{3.3} \times 10 = 6.665\ \text{bar}$$ ✅
+
+3. **One LSB.**
+
+   $$\Delta p = \frac{10}{4096} = 2.44\ \text{mbar}$$ ✅
+
+4. **In code.**
+
+   ```c
+   float v = adc * 3.3f / 4096.0f;   // 2.199 V
+   float p = v / 3.3f * 10.0f;       // 6.665 bar
+   ```
+   ✅
+
+5. **Answer and check.** <span data-check="2.199" data-unit="V" data-label="Input voltage" /> <span data-check="6.665" data-unit="bar" data-label="Pressure" /> <span data-check="2.44" data-unit="mbar" data-label="One LSB" /> Check: 2730 is two thirds of 4096, and two thirds of 10 bar is 6.67 bar. On this chip the reference is the 3.3 V supply; if the regulator gives 3.25 V, every reading is 1.5 percent low, more than 40 LSB at this pressure. ✅
+
+</Steps>
+
+</details>
+
+### Problem 2: How many bits for a tank scale?
+
+A feed tank stands on load cells. The amplifier gives 0 to 5 V for 0 to 500 kg, and the farm wants to see changes of 0.5 kg.
+
+**Given:**
+- Signal: 0 to 5 V for 0 to 500 kg
+- Wanted step: 0.5 kg, so 5 mV
+- ADC choices: 8, 10 or 12 bits, $V_{ref} = 5$ V
+
+**Find:** the least number of bits, and the LSB in volts and in kilograms with that number.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **Steps needed.**
+
+   $$2^n \geq \frac{5}{0.005} = 1000$$ ✅
+
+2. **Least bits.** $2^9 = 512$ is too few and $2^{10} = 1024$ is enough: 10 bits. ✅
+
+3. **LSB in volts.**
+
+   $$V_{LSB} = \frac{5}{1024} = 4.88\ \text{mV}$$ ✅
+
+4. **LSB in kilograms.**
+
+   $$\frac{500}{1024} = 0.488\ \text{kg}$$ ✅
+
+5. **Answer and check.** <span data-check="10" data-tol="0" data-label="Least bits" /> <span data-check="4.88" data-unit="mV" data-label="LSB voltage" /> <span data-check="0.488" data-unit="kg" data-label="LSB in kilograms" /> 10 bits meet the step on paper, but noise of 1 to 3 LSB would make the reading jump by 1 to 1.5 kg. Use a 12-bit ADC (0.122 kg per LSB) and average 16 readings, or a 24-bit load cell converter such as the HX711. ✅
+
+</Steps>
+
+</details>
+
+### Problem 3: A SAR conversion step by step
+
+A battery monitor uses a 4-bit SAR ADC with $V_{ref} = 3.3$ V to read a cell voltage divided down to 2.2 V. The internal DAC is an R-2R ladder: for a trial code, it gives $\text{code} \times 3.3 / 16$ volts.
+
+**Given:**
+- 4-bit SAR, $V_{ref} = 3.3$ V; input 2.2 V
+- Rule: set the next bit to 1; keep it if the input is at least the DAC voltage, else clear it
+
+**Find:** the DAC voltage at each trial, the final code as a decimal number, and its check with the transfer function.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **Bit 3.** Trial 1000 (8): $8 \times 3.3 / 16 = 1.65$ V. 2.2 V is higher: keep. ✅
+
+2. **Bit 2.** Trial 1100 (12): 2.475 V. 2.2 V is lower: clear. ✅
+
+3. **Bit 1.** Trial 1010 (10): 2.0625 V. 2.2 V is higher: keep. ✅
+
+4. **Bit 0.** Trial 1011 (11): 2.269 V. 2.2 V is lower: clear. The code is 1010. ✅
+
+5. **Answer and check.** <span data-check="1.65" data-unit="V" data-label="DAC at the first trial" /> <span data-check="2.475" data-unit="V" data-label="DAC at the second trial" /> <span data-check="10" data-tol="0" data-label="Final code" /> The transfer function gives $\lfloor 2.2 / 3.3 \times 16 \rfloor = \lfloor 10.67 \rfloor = 10$, the same code. Four bits take four trials; a 12-bit SAR needs 12 trials, which is why its conversion time grows with the bits and not with the input. The code 10 means 2.0625 V to 2.27 V: with 4 bits one step is 0.21 V, far too coarse for a battery. ✅
+
+</Steps>
+
+</details>
+
+### Problem 4: The sample rate for a bearing
+
+A vibration sensor on a pump bearing has useful content from 10 Hz to 2 kHz. The motor drive also puts a 7 kHz tone on the signal. The monitor samples at 10 kHz, with an RC anti-aliasing filter of 10 kΩ before the ADC.
+
+```text
+  vibration ──► RC filter ──► ADC ──► MCU
+  sensor        10 kΩ, C     10 kHz
 ```
 
-</details>
+**Given:**
+- Useful band: 10 Hz to 2 kHz; a tone at 7 kHz
+- Sample rate: 10 kHz
+- Filter: 10 kΩ, cutoff about 2.5 kHz; first-order gain $1/\sqrt{1 + (f/f_c)^2}$
 
-### Exercise 2: Resolution Comparison
-
-You need to measure a 0 to 5V signal with a precision of at least 5 mV. What is the minimum ADC resolution required?
-
-<details>
-<summary>**Solution**</summary>
-
-The LSB voltage must be less than or equal to 5 mV:
-
-$$\frac{5.0}{2^n} \leq 0.005$$
-
-$$2^n \geq \frac{5.0}{0.005} = 1000$$
-
-$2^{10} = 1024 > 1000$, so a 10-bit ADC is sufficient.
-
-With 10 bits: $V_{LSB} = 5.0 / 1024 = 4.88 \text{ mV}$, which meets the 5 mV requirement.
-
-</details>
-
-### Exercise 3: Sampling Rate
-
-You are measuring vibration on a motor. The vibration frequency range is 10 Hz to 2 kHz. What is the minimum sampling rate? What rate would you choose in practice?
+**Find:** the Nyquist rate, the frequency at which the 7 kHz tone appears, the capacitor for a 2.5 kHz cutoff, and the gain of the filter at 7 kHz with the nearest E12 capacitor.
 
 <details>
 <summary>**Solution**</summary>
 
-Nyquist rate: $2 \times 2000 = 4000$ Hz minimum.
+<Steps>
 
-In practice, use 2.5 to 5 times the Nyquist rate for better signal quality: 10 to 20 kHz. A common choice would be 10 kHz.
+1. **Nyquist rate.** $2 \times 2000 = 4000$ Hz. 10 kHz is 2.5 times that, which leaves room for the filter. ✅
 
-You would also need an anti-aliasing filter with a cutoff around 2 to 3 kHz.
+2. **What 7 kHz becomes.** 7 kHz is above half the sample rate (5 kHz), so it folds back:
+
+   $$f_{alias} = |7000 - 10{,}000| = 3000\ \text{Hz}$$
+
+   The samples of the 7 kHz tone are the same as those of a 3 kHz tone, which lies inside the useful band. ✅
+
+3. **Capacitor.**
+
+   $$C = \frac{1}{2\pi \times 10{,}000 \times 2500} = 6.37\ \text{nF}$$
+
+   The nearest E12 value is 6.8 nF, which gives $f_c = 2.34$ kHz. ✅
+
+4. **Gain at 7 kHz.**
+
+   $$G = \frac{1}{\sqrt{1 + (7000 / 2341)^2}} = 0.317$$ ✅
+
+5. **Answer and check.** <span data-check="4000" data-unit="Hz" data-label="Nyquist rate" /> <span data-check="3000" data-unit="Hz" data-label="Alias of 7 kHz" /> <span data-check="6.37" data-unit="nF" data-label="Capacitor" /> <span data-check="0.317" data-label="Filter gain at 7 kHz" /> One RC stage leaves a third of the tone, and it shows as a false 3 kHz peak, which looks like a bearing fault. Sample at 20 kHz (the tone then stays at 7 kHz, outside the band of interest), or use a second-order filter. Choose the rate from the faults to find and the noise that is present, not from Nyquist alone. ✅
+
+</Steps>
 
 </details>
 
-### Exercise 4: PWM DAC Design
+### Problem 5: A fan speed reference from a PWM pin
 
-You want to generate an analog signal using PWM on an ATmega328P running at 16 MHz (as on an Arduino Uno, which runs from 5V). Using an 8-bit timer (256 levels), what is the PWM frequency? How many voltage levels can you produce?
+A ventilation controller on an ATmega328P (16 MHz, 5 V) makes a 0 to 5 V speed reference for a fan drive with 8-bit fast PWM and no prescaler, filtered by 10 kΩ and 27 nF. The drive needs 3.0 V for the wanted speed.
+
+```text
+  PWM pin ──[10k]──┬──► fan drive input
+                 [27nF]
+                   │
+                  GND
+```
+
+**Given:**
+- 16 MHz timer clock; 8-bit PWM (256 counts per period)
+- PWM swings 0 to 5 V
+- Filter: 10 kΩ, 27 nF; ripple about $V D (1 - D) T / (RC)$ when $RC$ is much longer than $T$
+
+**Find:** the PWM frequency, the voltage step, the code for 3.0 V and the voltage it gives, and the ripple at that duty.
 
 <details>
 <summary>**Solution**</summary>
 
-PWM frequency: $\frac{16{,}000{,}000}{256} = 62{,}500 \text{ Hz} = 62.5 \text{ kHz}$
+<Steps>
 
-Voltage levels: 256 (0 to 255). The PWM swings from 0 to the 5V supply, so the step is $5 / 256 = 19.5 \text{ mV}$. (At 3.3V the steps would be $3.3 / 256 = 12.9$ mV, but the data sheet allows 16 MHz only from about 3.8V.)
+1. **PWM frequency.**
 
-For filtering, choose a cutoff well below 62.5 kHz. At 625 Hz (1/100 of PWM): $R = 10\text{K}$, $C = \frac{1}{2\pi \times 10000 \times 625} = 25.5 \text{ nF}$ (use 27 nF or 33 nF).
+   $$f = \frac{16{,}000{,}000}{256} = 62{,}500\ \text{Hz}$$ ✅
+
+2. **Step.**
+
+   $$\Delta V = \frac{5}{256} = 19.5\ \text{mV}$$ ✅
+
+3. **Code for 3.0 V.** $3.0 / 5 \times 256 = 153.6$; the nearest is a high time of 154 counts (in fast PWM the output is high for OCR0A + 1 counts, so OCR0A = 153):
+
+   $$V = \frac{154}{256} \times 5 = 3.008\ \text{V}$$ ✅
+
+4. **Ripple.** $D = 0.60$, $T = 16$ µs, $RC = 270$ µs:
+
+   $$\Delta V = \frac{5 \times 0.6 \times 0.4 \times 16 \times 10^{-6}}{270 \times 10^{-6}} = 71\ \text{mV}$$ ✅
+
+5. **Answer and check.** <span data-check="62.5" data-unit="kHz" data-label="PWM frequency" /> <span data-check="19.5" data-unit="mV" data-label="Voltage step" /> <span data-check="154" data-tol="0" data-label="Code for 3.0 V" /> <span data-check="3.008" data-unit="V" data-label="Voltage from that code" /> <span data-check="71" data-unit="mV" data-label="Ripple" /> The ripple is more than three steps, so the last bits are lost in it. A fan does not notice 71 mV, but a finer reference needs a larger RC (slower response) or a second RC stage, and a buffer if the drive input draws current through the 10 kΩ. The filter cutoff is 589 Hz. ✅
+
+</Steps>
 
 </details>
 
