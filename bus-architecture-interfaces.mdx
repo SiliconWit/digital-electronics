@@ -381,71 +381,215 @@ A logic analyzer records digital signals and shows them as timing diagrams like 
 - TX/RX swapped: no data in either direction
 - Missing ground connection: no data or random noise
 
-## Exercises
+## Engineering problems
 
 <InArticleAd />
 
+The problems put the buses to work in a monitoring device: a relay pattern over SPI, two sensors on one I2C bus, pull-up resistors for a sensor on a cable, polling energy meters over a serial line, and a 3.3 V microcontroller wired to 5 V parts.
 
-### Exercise 1: SPI Byte Exchange
+### Problem 1: A relay pattern over SPI
 
-A master sends `0xA5` to a slave via SPI Mode 0, MSB first. Draw the sequence of bits on MOSI for all 8 clock cycles.
+A controller sends the byte `0xA5` to a relay driver over SPI in mode 0, MSB first, with a 2 MHz clock. In mode 0 the clock rests low, the receiver samples MOSI on each rising edge, and the sender changes MOSI on each falling edge.
 
-<details>
-<summary>**Solution**</summary>
+```text
+  CS     ‾‾|_________________________|‾‾
 
-`0xA5` = `10100101` in binary.
+  SCLK   ____|‾|_|‾|_|‾|_|‾|_|‾|_|‾|_|‾|_|‾|____
 
-| Clock Cycle | SCLK Rising Edge | MOSI |
-|------------|-------------------|------|
-| 1 | First | 1 (bit 7) |
-| 2 | Second | 0 (bit 6) |
-| 3 | Third | 1 (bit 5) |
-| 4 | Fourth | 0 (bit 4) |
-| 5 | Fifth | 0 (bit 3) |
-| 6 | Sixth | 1 (bit 2) |
-| 7 | Seventh | 0 (bit 1) |
-| 8 | Eighth | 1 (bit 0) |
-
-Each bit is sampled on the rising edge and changed on the falling edge.
-
-</details>
-
-### Exercise 2: I2C Address Calculation
-
-You want to write to a device at address `0x50`. What is the full first byte sent on the bus (including the R/W bit) for a write operation? What about for a read?
-
-<details>
-<summary>**Solution**</summary>
-
-The first byte is the 7-bit address shifted left by 1, with the R/W bit in bit 0.
-
-Write: `(0x50 << 1) | 0 = 0xA0` (binary: `10100000`)
-
-Read: `(0x50 << 1) | 1 = 0xA1` (binary: `10100001`)
-
-In C:
-
-```c
-uint8_t write_addr = (0x50 << 1);       // 0xA0
-uint8_t read_addr  = (0x50 << 1) | 1;   // 0xA1
+  MOSI       1   0   1   0   0   1   0   1
 ```
 
-</details>
+**Given:**
+- Byte: `0xA5`, MSB first; SPI mode 0
+- SCLK: 2 MHz
 
-### Exercise 3: UART Timing
-
-At 115200 baud, how long does it take to transmit the string "Hello" (5 characters)? Assume 8N1 framing.
+**Find:** the bit on MOSI at each of the 8 rising edges, the byte as a decimal number, and the time to send it.
 
 <details>
 <summary>**Solution**</summary>
 
-Each character requires 10 bits (1 start + 8 data + 1 stop).
+<Steps>
 
-5 characters = 50 bits.
+1. **Byte to bits.** `0xA5` = `1010 0101`. ✅
 
-Time per bit = $\frac{1}{115200}\text{ s} = 8.68\,\mu\text{s}$
+2. **Bits in the order sent.**
 
-Total time = $50 \times 8.68\,\mu\text{s} = 434\,\mu\text{s} \approx 0.43 \text{ ms}$
+   | Rising edge | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
+   |---|---|---|---|---|---|---|---|---|
+   | Bit | 7 | 6 | 5 | 4 | 3 | 2 | 1 | 0 |
+   | MOSI | 1 | 0 | 1 | 0 | 0 | 1 | 0 | 1 |
+
+   ✅
+
+3. **Decimal.** $10 \times 16 + 5 = 165$. ✅
+
+4. **Time.** One bit per clock period of 0.5 µs:
+
+   $$t = 8 \times 0.5 = 4\ \mu\text{s}$$ ✅
+
+5. **Answer and check.** <span data-check="165" data-tol="0" data-label="Byte in decimal" /> <span data-check="4" data-unit="µs" data-label="Time to send" /> MOSI must be set before the first rising edge, which is why it changes on the falling edges and once when CS goes low. With the wrong mode (sampling on falling edges), every bit is read half a clock late and the relay pattern is shifted by one place. ✅
+
+</Steps>
+
+</details>
+
+### Problem 2: Two sensors on one I2C bus
+
+A monitoring board has a temperature sensor at I2C address `0x48` and an EEPROM at `0x50`. To read the temperature, the controller writes the register number (one byte) to the sensor, then reads two bytes. Every byte on the bus takes 9 clock pulses (8 bits and an ACK).
+
+**Given:**
+- Addresses: sensor `0x48`, EEPROM `0x50` (7-bit)
+- First byte: address shifted left by one, R/W in bit 0 (0 = write, 1 = read)
+- A temperature read: address + W, register, repeated start, address + R, two data bytes
+- Bus clock: 100 kHz, then 400 kHz
+
+**Find:** the first byte for a write and for a read of the sensor, the first byte for a write to the EEPROM, all as decimal numbers, the clock pulses of a temperature read, and its time at each clock.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **Sensor, write.** `0x48` = `100 1000`; shifted: `1001 0000` = `0x90` = 144. ✅
+
+2. **Sensor, read, and EEPROM, write.** `0x91` = 145. `0x50 << 1` = `0xA0` = 160. ✅
+
+3. **Clock pulses.** Five bytes (address, register, address, two data bytes) of 9 pulses each:
+
+   $$5 \times 9 = 45$$ ✅
+
+4. **Time.** About one clock period per pulse, ignoring the short start and stop conditions:
+
+   $$t_{100} = \frac{45}{100{,}000} = 450\ \mu\text{s}, \qquad t_{400} = \frac{45}{400{,}000} = 112.5\ \mu\text{s}$$ ✅
+
+5. **Answer and check.** <span data-check="144" data-tol="0" data-label="Sensor write byte" /> <span data-check="145" data-tol="0" data-label="Sensor read byte" /> <span data-check="160" data-tol="0" data-label="EEPROM write byte" /> <span data-check="45" data-tol="0" data-label="Clock pulses" /> <span data-check="450" data-unit="µs" data-label="Time at 100 kHz" /> <span data-check="112.5" data-unit="µs" data-label="Time at 400 kHz" /> A logic analyzer shows the first byte as 0x90 and the decoder names it "write to 0x48". Data sheets that print the address as 0x90 give the shifted byte; shift it right by one for the 7-bit address. ✅
+
+</Steps>
+
+</details>
+
+### Problem 3: Pull-up resistors for a sensor on a cable
+
+A humidity sensor sits 2 m from the controller at the end of a cable. With the cable, the pins and a second module, the bus has 150 pF. The bus runs at 3.3 V. The rise time from 30 to 70 percent of the supply is $0.85\,RC$, and devices must sink at least 3 mA.
+
+```text
+          3.3 V
+            │
+          [Rp]
+            │     2 m cable
+  MCU SDA ──┴──────────────── sensor
+```
+
+**Given:**
+- Bus: 3.3 V, 150 pF
+- Largest rise time: 300 ns at 400 kHz, 1000 ns at 100 kHz
+- $t_r = 0.85\,R_p C$; least sink current: 3 mA
+
+**Find:** the largest pull-up for 400 kHz, the current in a 2.2 kΩ pull-up when a device pulls the line low, and the largest pull-up for 100 kHz.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **Largest pull-up for 400 kHz.**
+
+   $$R_p = \frac{300 \times 10^{-9}}{0.85 \times 150 \times 10^{-12}} = 2.35\ \text{k}\Omega$$ ✅
+
+2. **Choose a value.** 2.2 kΩ is the E12 value below. Its rise time is $0.85 \times 2200 \times 150 \times 10^{-12} = 280$ ns. ✅
+
+3. **Current when low.**
+
+   $$I = \frac{3.3}{2200} = 1.5\ \text{mA}$$
+
+   This is below 3 mA, so every device can pull the line low. ✅
+
+4. **Largest pull-up for 100 kHz.**
+
+   $$R_p = \frac{1000 \times 10^{-9}}{0.85 \times 150 \times 10^{-12}} = 7.84\ \text{k}\Omega$$ ✅
+
+5. **Answer and check.** <span data-check="2.35" data-unit="kΩ" data-label="Largest pull-up at 400 kHz" /> <span data-check="1.5" data-unit="mA" data-label="Current with 2.2 kΩ" /> <span data-check="7.84" data-unit="kΩ" data-label="Largest pull-up at 100 kHz" /> The usual 4.7 kΩ works at 100 kHz but fails at 400 kHz on this cable (rise time 600 ns). A humidity sensor needs only a few readings a minute, so 100 kHz with 4.7 kΩ is the robust choice. Count every module: many have their own 10 kΩ pull-ups, which add in parallel. ✅
+
+</Steps>
+
+</details>
+
+### Problem 4: Polling energy meters on a serial line
+
+A building monitor polls 10 energy meters on one RS-485 line at 9600 baud, 8N1. Each poll is an 8-byte request and a 9-byte reply.
+
+**Given:**
+- 9600 baud; 8N1 is 10 bits per byte
+- Per meter: 8 bytes out, 9 bytes back
+- 10 meters; gaps between frames are ignored
+
+**Find:** the time of one bit, the time of one reply, and the time to poll all 10 meters.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **One bit.**
+
+   $$t_{bit} = \frac{1}{9600} = 104.2\ \mu\text{s}$$ ✅
+
+2. **One reply.** $9 \times 10 = 90$ bits:
+
+   $$t = 90 \times 104.2\ \mu\text{s} = 9.375\ \text{ms}$$ ✅
+
+3. **One poll.** $(8 + 9) \times 10 = 170$ bits $= 17.7$ ms. ✅
+
+4. **All 10 meters.**
+
+   $$t = 10 \times 17.7 = 177\ \text{ms}$$ ✅
+
+5. **Answer and check.** <span data-check="104.2" data-unit="µs" data-label="One bit" /> <span data-check="9.375" data-unit="ms" data-label="One reply" /> <span data-check="177" data-unit="ms" data-label="All 10 meters" /> Real meters also need a silent gap between frames and some time to answer, so allow about twice this: a full poll every second is easy, which is plenty for energy totals. At 115200 baud the same 1700 bits take 14.8 ms. ✅
+
+</Steps>
+
+</details>
+
+### Problem 5: A 3.3 V microcontroller and 5 V parts
+
+An ESP32 (3.3 V) must drive a 5 V relay board built on a 74HC595, and read the echo output of a 5 V ultrasonic level sensor. A 74HC input at 5 V needs at least $0.7\,V_{CC}$ to read a 1; a 74HCT input needs 2.0 V. The ESP32 output gives at least 2.9 V when high, and its inputs must not go above 3.6 V.
+
+```text
+  ESP32 pin ───────► 74HC595 input, 5 V
+
+  echo 5 V ──[1k]──┬──► ESP32 pin
+                  [2k]
+                   │
+                  GND
+```
+
+**Given:**
+- ESP32: output high at least 2.9 V; input at most 3.6 V
+- 74HC at 5 V: input high at least $0.7 \times 5$ V; 74HCT: 2.0 V
+- Divider for the echo: 1 kΩ on top, 2 kΩ to ground
+
+**Find:** the least input high level of the 74HC595 at 5 V, the margin if the board uses a 74HCT595 instead, and the voltage the divider gives the ESP32.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **74HC at 5 V.** $V_{IH} = 0.7 \times 5 = 3.5$ V. ✅
+
+2. **The problem.** 2.9 V is below 3.5 V, so a 1 from the ESP32 is not sure to be read as a 1. The board may work on the bench and fail with another chip or when warm. ✅
+
+3. **With a 74HCT595.** Margin $= 2.9 - 2.0 = 0.9$ V. ✅
+
+4. **The echo divider.**
+
+   $$V = 5 \times \frac{2}{1 + 2} = 3.33\ \text{V}$$
+
+   This is below 3.6 V and well above the ESP32's least input high level. ✅
+
+5. **Answer and check.** <span data-check="3.5" data-unit="V" data-label="Least input high, 74HC at 5 V" /> <span data-check="0.9" data-unit="V" data-label="Margin with 74HCT" /> <span data-check="3.33" data-unit="V" data-label="Echo voltage at the ESP32" /> Use the 74HCT595 (same pins), or a level shifter. A divider suits a slow signal such as the echo; for an I2C bus shared with 5 V parts, use a MOSFET level shifter, because I2C lines carry data both ways. ✅
+
+</Steps>
 
 </details>
 
