@@ -343,57 +343,181 @@ if (tries == 0) {
 }
 ```
 
-## Exercises
+## Engineering problems
 
 <InArticleAd />
 
+The problems size and protect the memory of monitoring devices: a log in an EEPROM chip, a run-hour counter that wears out its cell, a calibration value in Flash, an address read in a debugger, and the SRAM a vibration analysis needs.
 
-### Exercise 1: Memory Sizing
+### Problem 1: How many days of log fit in the EEPROM?
 
-An MCU has a 16-bit address bus and an 8-bit data bus. What is the maximum addressable memory? How many SRAM cells (6T cells) would be needed to fill the entire address space?
+A cold room logger stores one record every 5 minutes in a 24C256 EEPROM (32 KB). When the chip is full, it writes over the oldest record, as a ring.
 
-<details>
-<summary>**Solution**</summary>
-
-Maximum addressable memory: $2^{16} = 65{,}536$ bytes = 64 KB.
-
-Each byte requires 8 bits of storage. Each bit requires one 6T SRAM cell.
-
-Total cells: $65{,}536 \times 8 = 524{,}288$ cells, each using 6 transistors: $524{,}288 \times 6 = 3{,}145{,}728$ transistors.
-
-</details>
-
-### Exercise 2: Flash Page Erase
-
-You have a device with 1 KB Flash pages. The page at address 0x08002000 currently contains your calibration data at offset 0x10 (address 0x08002010). You need to update one byte at that offset. What steps must you take?
-
-<details>
-<summary>**Solution**</summary>
-
-1. Read the entire 1 KB page (0x08002000 to 0x080023FF) into an SRAM buffer.
-2. Modify the byte at offset 0x10 in the buffer.
-3. Erase the Flash page (sets all 1024 bytes to 0xFF).
-4. Write the modified buffer back to the Flash page.
-
-This read-modify-write cycle is why Flash writes are slow and why EEPROM (or EEPROM emulation) is preferred for frequently changing data. It also has a risk: if the power fails between steps 3 and 4, the page is blank and the calibration is lost. EEPROM emulation avoids this by writing the new copy to a second page before it erases the old one.
-
-</details>
-
-### Exercise 3: Memory Map Decoding
-
-On an STM32F103, you read address `0x40010C0C`. Based on the memory map, what type of device does this access? (Hint: 0x40000000 is the peripheral base, and GPIO Port B starts at 0x40010C00.)
-
-<details>
-<summary>**Solution**</summary>
-
-Address 0x40010C0C falls in the peripheral region (0x40000000 and above). GPIOB base is 0x40010C00. The offset is 0x0C, which is the GPIO Output Data Register (ODR) for Port B.
-
-So reading or writing this address accesses GPIOB_ODR, which controls the output state of pins PB0 through PB15.
-
-```c
-// This sets PB0 high and all others low:
-*((volatile uint32_t *)0x40010C0C) = 0x0001;
+```text
+  one record, 16 bytes
+  ┌──────┬────┬────┬────┬────┬────────┬─────┐
+  │ time │ T1 │ T2 │ RH │ I  │ status │ CRC │
+  │  4   │ 2  │ 2  │ 2  │ 2  │   2    │  2  │
+  └──────┴────┴────┴────┴────┴────────┴─────┘
 ```
+
+**Given:**
+- EEPROM: 32,768 bytes; endurance 100,000 writes per cell
+- Record: 16 bytes, one every 5 minutes: time, two temperatures, humidity, compressor current, status bits and a check code (CRC), sizes in bytes
+
+**Find:** the number of records the chip holds, the days of history, and how long the chip lasts if each cell wears only when the ring passes over it.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **Records.**
+
+   $$N = \frac{32{,}768}{16} = 2048$$ ✅
+
+2. **Days of history.**
+
+   $$t = \frac{2048 \times 5}{60 \times 24} = 7.1\ \text{days}$$ ✅
+
+3. **Writes per cell.** The ring passes each cell once in 7.1 days. ✅
+
+4. **Life.**
+
+   $$100{,}000 \times 7.1\ \text{days} = 711{,}000\ \text{days} \approx 1950\ \text{years}$$ ✅
+
+5. **Answer and check.** <span data-check="2048" data-tol="0" data-label="Records" /> <span data-check="7.1" data-unit="days" data-label="Days of history" /> <span data-check="1950" data-unit="years" data-label="Life of the chip" /> Wear is not the limit; the history is. If the logger sends its records to a server at least once a week, a lost link for up to 7 days costs no data. Writing one record to one place at a time is what makes the ring last: compare it with the counter in the next problem. ✅
+
+</Steps>
+
+</details>
+
+### Problem 2: A run-hour counter that wears out its cell
+
+A pump controller on an ATmega328P saves its run-hour counter to EEPROM once a minute, always at the same address, so that a power cut loses at most a minute. The service team then reports counters that stop working after about two months.
+
+**Given:**
+- EEPROM endurance: 100,000 writes per cell
+- Plan A: one save a minute, one address
+- Plan B: one save a minute, rotated over 64 slots, each with a sequence number
+- Plan C: as plan B, but one save every 10 minutes
+
+**Find:** how long the counter lasts with each plan.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **Plan A.**
+
+   $$t = \frac{100{,}000\ \text{min}}{60 \times 24} = 69.4\ \text{days}$$ ✅
+
+2. **Plan B.** Each slot gets one write in 64 minutes:
+
+   $$t = \frac{100{,}000 \times 64}{60 \times 24 \times 365} = 12.2\ \text{years}$$ ✅
+
+3. **Plan C.** Ten times fewer writes:
+
+   $$t = 12.2 \times 10 = 122\ \text{years}$$ ✅
+
+4. **Reading back after a reset.** The firmware reads all 64 slots and takes the one with the highest sequence number. ✅
+
+5. **Answer and check.** <span data-check="69.4" data-unit="days" data-label="Plan A" /> <span data-check="12.2" data-unit="years" data-label="Plan B" /> <span data-check="122" data-unit="years" data-label="Plan C" /> Plan A matches the "about two months" from the field. Plan C loses up to 10 minutes of run time at a power cut; to lose nothing, detect the falling supply and save once in the time the supply capacitor gives. ✅
+
+</Steps>
+
+</details>
+
+### Problem 3: Changing one calibration byte in Flash
+
+A load cell scale on an STM32 keeps its calibration in a 1 KB Flash page that starts at `0x08002000`. One byte, at offset `0x10`, must change after a new calibration. Flash starts at `0x08000000`.
+
+**Given:**
+- Page size: 1 KB = 1024 bytes
+- Page start: `0x08002000`; byte to change: `0x08002010`
+- Erase sets every bit of a page to 1; programming can only change a 1 to a 0
+
+**Find:** the page number, the steps to change the byte, and the number of bytes erased.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **Page number.**
+
+   $$\frac{0x08002000 - 0x08000000}{1024} = \frac{0x2000}{1024} = \frac{8192}{1024} = 8$$ ✅
+
+2. **Read the page.** Copy all of it, `0x08002000` to `0x080023FF`, into an SRAM buffer, and change the byte at offset `0x10` in the buffer. ✅
+
+3. **Erase and write.** Erase the page (every byte becomes `0xFF`, 1024 bytes), then program the buffer back into it. ✅
+
+4. **The risk.** If the power fails after the erase and before the write ends, the page is blank and the scale has no calibration. Keep two pages: write the new copy with a higher sequence number into the second page first, check it, and only then erase the old page. ✅
+
+5. **Answer and check.** <span data-check="8" data-tol="0" data-label="Page number" /> <span data-check="1024" data-tol="0" data-label="Bytes erased" /> Check: page 8 starts at $8 \times 1024 = 8192 = 0x2000$ bytes after the start of Flash. One changed byte costs a full page erase, which is why values that change often belong in EEPROM or in EEPROM emulation. ✅
+
+</Steps>
+
+</details>
+
+### Problem 4: An address in the debugger
+
+A technician debugs a pump panel on an STM32F103 and sees a write to `0x40010C0C`. GPIO port B starts at `0x40010C00`, and its output data register (ODR) is at offset `0x0C`. The same chip has SRAM from `0x20000000` to `0x20004FFF`. A smaller board in the same panel uses an MCU with a 16-bit address bus and an 8-bit data bus.
+
+**Given:**
+- Peripheral region: from `0x40000000`; GPIOB base `0x40010C00`
+- SRAM: `0x20000000` to `0x20004FFF`
+- Small MCU: 16-bit address bus, 8-bit data
+
+**Find:** the register that the write reaches and its offset as a decimal number, the size of the SRAM in bytes, and the most memory the 16-bit bus can address.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **Region.** `0x4...` is in the peripheral region: the write goes to a register, not to memory. ✅
+
+2. **Register.** $0x40010C0C - 0x40010C00 = 0x0C = 12$: GPIOB_ODR, which drives the output pins of port B. ✅
+
+3. **SRAM size.** $0x20005000 - 0x20000000 = 0x5000 = 5 \times 4096 = 20{,}480$ bytes, 20 KB. ✅
+
+4. **16-bit bus.** $2^{16} = 65{,}536$ addresses of one byte each: 64 KB. Filled with SRAM, that is $65{,}536 \times 8 = 524{,}288$ cells of 6 transistors. ✅
+
+5. **Answer and check.** <span data-check="12" data-tol="0" data-label="Register offset" /> <span data-check="20480" data-tol="0" data-label="SRAM bytes" /> <span data-check="65536" data-tol="0" data-label="Bytes on a 16-bit bus" /> A write that lands in the peripheral region changes pins at once, which is why a wrong pointer in firmware can switch a relay. A value such as `0x20004FFC` near the top of SRAM is usually the stack. ✅
+
+</Steps>
+
+</details>
+
+### Problem 5: SRAM for a vibration analysis
+
+A motor monitor on an STM32F103 (20 KB SRAM) takes 1024 samples of a 3-axis accelerometer, 16 bits per sample, then runs an FFT on one axis at a time in a buffer of 1024 complex numbers, two 4-byte floats each. A request asks for 2048 samples for finer frequency steps.
+
+**Given:**
+- SRAM: 20,480 bytes
+- Samples: 3 axes, 2 bytes each
+- FFT buffer: one complex number (8 bytes) per sample
+
+**Find:** the bytes for the samples, the FFT buffer and both, the bytes left for the stack and other variables, and the bytes both need with 2048 samples.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **Samples.** $1024 \times 3 \times 2 = 6144$ bytes. ✅
+
+2. **FFT buffer.** $1024 \times 8 = 8192$ bytes. ✅
+
+3. **Together, and what is left.** $6144 + 8192 = 14{,}336$ bytes; $20{,}480 - 14{,}336 = 6144$ bytes left. ✅
+
+4. **With 2048 samples.** Both double: $2 \times 14{,}336 = 28{,}672$ bytes, more than the 20,480 bytes of the chip. ✅
+
+5. **Answer and check.** <span data-check="6144" data-tol="0" data-label="Sample bytes" /> <span data-check="8192" data-tol="0" data-label="FFT buffer bytes" /> <span data-check="14336" data-tol="0" data-label="Both" /> <span data-check="6144" data-tol="0" data-label="Bytes left" /> <span data-check="28672" data-tol="0" data-label="Both with 2048 samples" /> 2048 samples do not fit. Options: an FFT in 16-bit fixed point (half the buffer), an FFT that works in place on the samples of one axis, or a chip with more SRAM. Leave at least 1 to 2 KB for the stack, and check the map file of the build for the real use. ✅
+
+</Steps>
 
 </details>
 
