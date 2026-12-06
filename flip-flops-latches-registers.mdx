@@ -421,6 +421,120 @@ A processor's register file is a set of parallel load registers (16 registers of
            Data Bus [31:0]
 ```
 
+## Practice problems
+
+Each problem uses the setup and hold window of a D flip-flop, metastability and the two flip-flop synchroniser, and the shift register.
+
+### Problem 1: A synchroniser for a water meter pulse
+
+A logic board with a 50 MHz clock counts pulses from a water meter. The pulse is not tied to the clock, so the input flip-flop will sometimes go metastable. In the first design, the output of that flip-flop goes straight into the counter logic, which leaves it only 4 ns to settle. In the second design, a second flip-flop follows it, which leaves almost a full clock period. The mean time between failures (MTBF) of a flip-flop is
+
+$$\text{MTBF} = \frac{e^{t_r / \tau}}{T_0 \, f_{clk} \, f_{data}}$$
+
+**Given:**
+- $\tau = 0.5$ ns, $T_0 = 0.1$ ns (from the flip-flop data)
+- $f_{clk} = 50$ MHz; the meter input changes up to $f_{data} = 1$ kHz
+- Settling time $t_r$: 4 ns with one flip-flop; one period minus a 2 ns setup time with two
+
+**Find:** the settling time with two flip-flops, and the MTBF of each design.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **Denominator.** $T_0 \, f_{clk} \, f_{data} = 0.1\ \text{ns} \times 50\ \text{MHz} \times 1\ \text{kHz} = 5$ per second. ✅
+
+2. **One flip-flop.** $e^{4 / 0.5} = e^{8} = 2981$:
+
+   $$\text{MTBF} = \frac{2981}{5} = 596\ \text{s} \approx 9.9\ \text{minutes}$$ ✅
+
+3. **Settling time with two flip-flops.** $t_r = 20\ \text{ns} - 2\ \text{ns} = 18$ ns. ✅
+
+4. **Two flip-flops.** $e^{18 / 0.5} = e^{36} = 4.31 \times 10^{15}$:
+
+   $$\text{MTBF} = \frac{4.31 \times 10^{15}}{5} = 8.62 \times 10^{14}\ \text{s} \approx 27\ \text{million years}$$ ✅
+
+5. **Answer and check.** <span data-check="18" data-unit="ns" data-label="Settling time, two flip-flops" /> <span data-check="596" data-unit="s" data-label="MTBF, one flip-flop" /> <span data-check="8.62e14" data-unit="s" data-label="MTBF, two flip-flops" /> With one flip-flop the counter can make an error about every 10 minutes, a few thousand times a month. The second flip-flop makes it about 27 million years. Check: the settling time sits in the exponent, so each extra nanosecond multiplies the MTBF by $e^{2} \approx 7.4$. That is why one cheap flip-flop changes the answer so much. ✅
+
+</Steps>
+
+</details>
+
+### Problem 2: Two shift registers on a ribbon cable
+
+A panel of relays is driven by two 74HC595 shift registers on two boards. The serial output of the first chip feeds the data input of the second, and both get the same shift clock. The clock reaches the second board through 1 m of ribbon cable, so it arrives 5 ns late. The panel sometimes switches the wrong relays.
+
+```text
+  CLK ──┬───────────── 1 m cable ─────────┐
+        ▼                                 ▼
+     ┌──────┐   serial data          ┌──────┐
+  ──►│ 595  ├───────────────────────►│ 595  │
+     │  #1  │                        │  #2  │
+     └──────┘                        └──────┘
+```
+
+**Given:**
+- Shortest clock-to-output delay of chip 1: 6 ns
+- Hold time of chip 2: 3 ns
+- Clock skew: 5 ns (5 ns per metre of cable), chip 2 later
+- Hold margin $= t_{cq,min} - t_h - t_{skew}$
+
+**Find:** the hold margin with no skew, with the 5 ns skew, and with the clock sent the other way, from chip 2 to chip 1.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **No skew.** $6 - 3 - 0 = 3$ ns. The data of chip 1 changes 3 ns after the hold window of chip 2 ends. ✅
+
+2. **With 5 ns skew.** $6 - 3 - 5 = -2$ ns. Chip 1 changes its output 1 ns after chip 2 sees its clock edge, inside the 3 ns hold window. Chip 2 can take the new bit in place of the old one, and a bit skips a stage. ✅
+
+3. **Largest skew allowed.** The margin is 0 when the skew is $6 - 3 = 3$ ns. ✅
+
+4. **Clock the other way.** If the clock goes to chip 2 first and reaches chip 1 5 ns later, the skew helps:
+
+   $$6 - 3 + 5 = 8\ \text{ns}$$ ✅
+
+5. **Answer and check.** <span data-check="3" data-unit="ns" data-label="Margin, no skew" /> <span data-check="-2" data-unit="ns" data-label="Margin, 5 ns skew" /> <span data-check="3" data-unit="ns" data-label="Largest skew allowed" /> <span data-check="8" data-unit="ns" data-label="Margin, clock sent the other way" /> The cable makes the hold margin negative, so the relays are wrong now and then. Send the clock to the far board first, or put both chips on one board. Check: a slower clock does not help a hold fault, because the hold check does not depend on the clock period. Only the delays and the skew count. ✅
+
+</Steps>
+
+</details>
+
+### Problem 3: A clean count from a rain gauge
+
+A tipping bucket rain gauge closes a reed switch once each time its bucket tips. The contact bounces for up to 5 ms. The firmware samples the input every 2 ms and shifts each sample into an 8-bit register. It accepts a new level only when all 8 bits are equal.
+
+**Given:**
+- Sample period: 2 ms; register: 8 bits
+- Bounce: up to 5 ms
+- In heavy rain the bucket tips up to 2 times a second
+
+**Find:** how many samples fall inside the bounce, the shortest and longest delay from a stable input to the accepted level, the shortest level that is always accepted, and the highest tip rate the filter can follow.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **Samples in the bounce.** $5\ \text{ms} / 2\ \text{ms} = 2.5$, so 2 or 3 samples. They cannot fill the register with equal bits, so the bounce is ignored. ✅
+
+2. **Delay.** The input must give 8 equal samples. If it settles just at a sample, the eighth comes $7 \times 2 = 14$ ms later. If it settles just after a sample, it waits almost 2 ms more, up to 16 ms. A simulation over all start times gives 14 ms to 16 ms. ✅
+
+3. **Shortest level always accepted.** A level of $8 \times 2 = 16$ ms always holds 8 samples. ✅
+
+4. **Highest tip rate.** Both the closed and the open level must last 16 ms:
+
+   $$f_{max} = \frac{1}{2 \times 16\ \text{ms}} = 31.25\ \text{Hz}$$ ✅
+
+5. **Answer and check.** <span data-check="2.5" data-unit="" data-label="Samples inside the bounce" /> <span data-check="14" data-unit="ms" data-label="Shortest delay" /> <span data-check="16" data-unit="ms" data-label="Longest delay" /> <span data-check="16" data-unit="ms" data-label="Shortest level always accepted" /> <span data-check="31.25" data-unit="Hz" data-label="Highest tip rate" /> The register ignores the 5 ms bounce and reports each tip within 16 ms. Check: 31.25 Hz is far above the 2 tips a second of heavy rain, so no tip is lost. The same filter on a fast encoder would lose pulses, so match the sample period to the signal. ✅
+
+</Steps>
+
+</details>
+
 ## Engineering problems
 
 <InArticleAd />
