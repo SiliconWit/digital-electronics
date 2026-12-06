@@ -440,7 +440,7 @@ A sliding gate 6.4 m long has a 4-bit absolute encoder on its drive. The encoder
 
 4. **Why Gray code.** In plain binary, 7 is 0111 and 8 is 1000, so all 4 bits change. If the encoder is read while they change, it can show any of the 16 values. In Gray code only one bit changes, so a read during the change gives 7 or 8 and nothing else. ✅
 
-5. **Answer and check.** <span data-check="9" data-unit="" data-tol="0" data-label="Binary value" /> <span data-check="3.6" data-unit="m" data-label="Gate position" /> <span data-check="3" data-unit="" data-tol="0" data-label="XOR gates" /> <span data-check="4" data-unit="" data-tol="0" data-label="Bits that change from 7 to 8 in binary" /> Gray code 1101 is binary 1001, so the gate is 3.6 m open. Check: a script that converts all 16 Gray codes with this XOR chain gets back 0 to 15 in order, and each step from one count to the next changes exactly one Gray bit. ✅
+5. **Answer and check.** <span data-check="9" data-unit="" data-tol="0" data-label="Binary value" /> <span data-check="3.6" data-unit="m" data-label="Gate position" /> <span data-check="3" data-unit="" data-tol="0" data-label="XOR gates" /> <span data-check="4" data-unit="" data-tol="0" data-label="Bits that change from 7 to 8 in binary" /> Gray code 1101 is binary 1001, so the gate is 3.6 m open. Check: a script that converts all 16 Gray codes with this XOR chain returns 0 to 15 in order, and each step from one count to the next changes exactly one Gray bit. ✅
 
 </Steps>
 
