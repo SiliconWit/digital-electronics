@@ -391,6 +391,117 @@ The 7 ns is typical. Design with the data sheet maximum, about 15 ns per gate at
 
 The 74HCT series accepts the input levels of TTL, an older logic family.
 
+## Practice problems
+
+Each problem uses truth tables, Boolean simplification, De Morgan's theorem, NAND as a universal gate, and gate propagation delay.
+
+### Problem 1: A two out of three trip for a boiler
+
+A steam boiler has three pressure switches, A, B and C, each giving 1 at high pressure. One switch alone can fail, so the burner trips when at least two of them agree. The trip logic is built from NAND gates.
+
+**Given:**
+- Inputs A, B, C; 1 means high pressure
+- Trip $Y = 1$ when two or three inputs are 1
+- Parts: 74HC00 (four 2-input NAND gates) and 74HC10 (three 3-input NAND gates)
+
+**Find:** the number of input rows that trip, the simplest sum of products, the NAND-only form and its gates, and what happens when switch A is stuck at 0 or stuck at 1.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **Truth table.** Of the 8 rows, the trip is 1 for 011, 101, 110 and 111: 4 rows. ✅
+
+2. **Simplify.** Each pair of switches that agree is enough:
+
+   $$Y = AB + BC + AC$$
+
+   The row 111 is covered by all three terms, so no fourth term is needed. ✅
+
+3. **NAND-only form.** By De Morgan's theorem, an OR of ANDs is a NAND of NANDs:
+
+   $$Y = \overline{\overline{AB} \cdot \overline{BC} \cdot \overline{AC}}$$
+
+   That is three 2-input NAND gates (from one 74HC00) and one 3-input NAND gate (from one 74HC10). ✅
+
+4. **Stuck switches.** If A is stuck at 0, the trip needs both B and C, so it still trips on real high pressure. If A is stuck at 1, one of B or C alone trips the burner. The boiler stays safe in both cases, and only the second case can cause false trips. ✅
+
+5. **Answer and check.** <span data-check="4" data-unit="" data-tol="0" data-label="Rows that trip" /> <span data-check="4" data-unit="" data-tol="0" data-label="NAND gates" /> The trip is $Y = AB + BC + AC$, built as three 2-input NAND gates and one 3-input NAND gate. Check: a script that tries all 8 input rows gives the same output for the plain rule, the sum of products and the NAND form. Add a check in software that alarms when the three switches disagree for long, so a stuck switch is found before a second one fails. ✅
+
+</Steps>
+
+</details>
+
+### Problem 2: A cold room alarm from active-low switches
+
+A cold room has a door switch and a high-temperature relay. Both pull their wire to 0 V when there is a problem: DOOR is 0 when the door is open, and HOT is 0 when the room is too warm. A MUTE button gives 1 while a technician works inside. The siren must sound when the door is open or the room is warm, unless MUTE is 1. Only a 74HC00 is on the board.
+
+**Given:**
+- DOOR = 0: door open; HOT = 0: too warm (active low)
+- MUTE = 1: siren off (active high)
+- Siren: $Y = (\overline{\text{DOOR}} + \overline{\text{HOT}}) \cdot \overline{\text{MUTE}}$
+- One 74HC00: four 2-input NAND gates
+
+**Find:** the simpler form of the OR part, the NAND gates for the whole alarm, and how many input rows sound the siren.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **De Morgan on the OR part.**
+
+   $$\overline{\text{DOOR}} + \overline{\text{HOT}} = \overline{\text{DOOR} \cdot \text{HOT}}$$
+
+   This is one NAND gate on the two raw wires, with no inverters. ✅
+
+2. **MUTE.** A NAND gate with both inputs tied to MUTE gives $\overline{\text{MUTE}}$. ✅
+
+3. **AND of the two.** A NAND gate on the two results, then a NAND gate with tied inputs as an inverter, gives the AND:
+
+   $$Y = \overline{\overline{\overline{\text{DOOR} \cdot \text{HOT}} \cdot \overline{\text{MUTE}}}}$$
+
+   That is 4 gates, exactly one 74HC00. ✅
+
+4. **Rows.** With MUTE = 0, the siren sounds for 3 of the 4 rows of DOOR and HOT, all except DOOR = HOT = 1. With MUTE = 1 it never sounds. So 3 of 8 rows. ✅
+
+5. **Answer and check.** <span data-check="4" data-unit="" data-tol="0" data-label="NAND gates" /> <span data-check="3" data-unit="" data-tol="0" data-label="Rows that sound the siren" /> The OR of two active-low problems is a single NAND gate, and the whole alarm fits in one 74HC00. Check: a script that tries all 8 rows of DOOR, HOT and MUTE gets the same output from the four NAND gates as from the rule. A broken wire to a switch reads as 1 with a pull-up, which means "no problem"; a wire that fails as 0 would be safer, so choose the pull resistors with that in mind. ✅
+
+</Steps>
+
+</details>
+
+### Problem 3: A short false stop in a pump selector
+
+A water booster set has two pumps. A selector line S chooses which level switch controls the run signal: $F = A\overline{S} + BS$. A and B are both 1, so the run signal should stay at 1 while S changes. When S changes from 1 to 0, a counter on F sees a short drop and counts a false stop.
+
+**Given:**
+- $F = A\overline{S} + BS$, with $A = B = 1$
+- The inverter, each AND gate and the OR gate each have the same delay $d$
+- $d = 7$ ns typical, 15 ns at the data sheet maximum
+
+**Find:** the length of the drop at both delays, a term that removes it, and proof that the new term does not change the logic.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **Why the drop happens.** When S falls, the term $BS$ falls after one AND delay. The term $A\overline{S}$ must first wait for the inverter, so it rises one delay later. For that one delay both terms are 0. ✅
+
+2. **Length of the drop.** A step-by-step simulation of the gates gives a drop of 7 ns with $d = 7$ ns, and 15 ns with $d = 15$ ns: one inverter delay. ✅
+
+3. **The extra term.** The consensus theorem gives $A\overline{S} + BS = A\overline{S} + BS + AB$. The term $AB$ is 1 whenever A and B are both 1, whatever S does. ✅
+
+4. **Proof.** A script that tries all 8 rows of A, B and S finds the same F with and without $AB$. The simulation with $AB$ shows no drop. ✅
+
+5. **Answer and check.** <span data-check="7" data-unit="ns" data-label="Drop, typical delay" /> <span data-check="15" data-unit="ns" data-label="Drop, maximum delay" /> <span data-check="0" data-unit="ns" data-label="Drop with the extra term" /> The drop lasts one inverter delay, 7 ns to 15 ns, which is long enough to clock a counter. Use $F = A\overline{S} + BS + AB$. Check: the extra term is redundant in the truth table but not in time; simplification would remove it again, so mark it in the drawing. A clocked design that reads F only at a clock edge, after it has settled, does not see the drop at all. ✅
+
+</Steps>
+
+</details>
+
 ## Engineering problems
 
 <InArticleAd />
