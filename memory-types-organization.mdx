@@ -343,6 +343,117 @@ if (tries == 0) {
 }
 ```
 
+## Practice problems
+
+Each problem uses the address bus and address decoding, the write time of an EEPROM, and the read cycle of a memory with wait states.
+
+### Problem 1: Address lines for a message sign
+
+A roadside message sign keeps its pictures in four parallel SRAM chips of 512K × 8 bits each. The controller has one address bus for all four. A 2-to-4 decoder on the top two address lines selects the chip, and the lower lines go to every chip. A fault log shows a bad byte at address `0x1A2B3C`.
+
+**Given:**
+- Each chip: 512K × 8 = 524,288 bytes
+- Four chips, one after the other from address 0
+- Decoder inputs: the two highest address lines
+
+**Find:** the address lines one chip needs, the total memory and the address lines it needs, the address range of each chip, and which chip and which offset hold the bad byte.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **One chip.** $524288 = 2^{19}$, so each chip needs 19 address lines, A0 to A18. ✅
+
+2. **All four.** $4 \times 524288 = 2097152$ bytes, which is 2 MB $= 2^{21}$. The bus needs 21 lines, A0 to A20. A19 and A20 go to the decoder. ✅
+
+3. **Ranges.**
+
+   | Chip | A20 A19 | Range |
+   |---|---|---|
+   | 0 | 00 | `0x000000` to `0x07FFFF` |
+   | 1 | 01 | `0x080000` to `0x0FFFFF` |
+   | 2 | 10 | `0x100000` to `0x17FFFF` |
+   | 3 | 11 | `0x180000` to `0x1FFFFF` |
+
+   ✅
+
+4. **The bad byte.** `0x1A2B3C` lies between `0x180000` and `0x1FFFFF`, so A20 = 1 and A19 = 1: chip 3. Its offset in the chip is the lower 19 bits: `0x1A2B3C & 0x7FFFF` = `0x22B3C`. ✅
+
+5. **Answer and check.** <span data-check="19" data-unit="" data-tol="0" data-label="Address lines per chip" /> <span data-check="2097152" data-unit="bytes" data-tol="0" data-label="Total memory" /> <span data-check="21" data-unit="" data-tol="0" data-label="Address lines in total" /> <span data-check="3" data-unit="" data-tol="0" data-label="Chip with the bad byte" /> <span data-check="142140" data-unit="" data-tol="0" data-label="Offset in the chip" /> The sign has 2 MB on 21 address lines, and the bad byte is in chip 3 at offset `0x22B3C` (142140). Check: `0x180000 + 0x22B3C` gives `0x1A2B3C` back. If many bad bytes all fall in one chip's range, replace that chip; if they share one address bit in every chip, look at that line of the bus. ✅
+
+</Steps>
+
+</details>
+
+### Problem 2: Saving the totals when the power fails
+
+An energy meter keeps its totals in SRAM and saves them to an I2C EEPROM when the mains fails. The totals fill 128 bytes, two EEPROM pages. A comparator sees the supply fall and starts the save. A capacitor at the regulator input must keep the board alive until the save is done.
+
+**Given:**
+- EEPROM: 64-byte pages; each page write takes 5 ms after its transfer
+- One page transfer: 3 bytes (device address and two address bytes) + 64 data bytes, 9 clocks per byte, at 400 kHz
+- Board current during the save: 15 mA
+- Capacitor voltage may fall from 4.5 V to 3.0 V, so $C = I\,t / \Delta V$
+- A FRAM chip needs no write time and runs at 1 MHz; it writes all 128 bytes in one transfer with 3 header bytes
+
+**Find:** the time to save both pages, the capacitor needed, and the time and capacitor with FRAM.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **One page.**
+
+   $$t_{xfer} = \frac{67 \times 9}{400\ \text{kHz}} = 1.508\ \text{ms}, \qquad t_{page} = 1.508 + 5 = 6.508\ \text{ms}$$ ✅
+
+2. **Both pages.** $2 \times 6.508 = 13.0$ ms. ✅
+
+3. **Capacitor.**
+
+   $$C = \frac{15\ \text{mA} \times 13.0\ \text{ms}}{1.5\ \text{V}} = 130\ \mu\text{F}$$ ✅
+
+4. **FRAM.**
+
+   $$t = \frac{131 \times 9}{1\ \text{MHz}} = 1.18\ \text{ms}, \qquad C = \frac{15\ \text{mA} \times 1.18\ \text{ms}}{1.5\ \text{V}} = 11.8\ \mu\text{F}$$ ✅
+
+5. **Answer and check.** <span data-check="13.0" data-unit="ms" data-label="Save time, EEPROM" /> <span data-check="130" data-unit="µF" data-label="Capacitor, EEPROM" /> <span data-check="1.18" data-unit="ms" data-label="Save time, FRAM" /> <span data-check="11.8" data-unit="µF" data-label="Capacitor, FRAM" /> The EEPROM save takes 13.0 ms and needs at least 130 µF; use 220 µF to allow for the capacitor's tolerance and ageing. FRAM finishes in 1.18 ms with about a tenth of the capacitor. Check: the two 5 ms write times are three quarters of the EEPROM save, so the write time, not the bus, sets the capacitor. ✅
+
+</Steps>
+
+</details>
+
+### Problem 3: Wait states for a fast loop
+
+A vibration monitor runs its FFT loop on an STM32F103. Its Flash has an access time of about 35 ns. The CPU gives a read one clock cycle, and each wait state adds one more. SRAM answers in one cycle at any clock of this chip. The team wants to know what raising the clock from 24 MHz to 72 MHz does to code that runs from Flash.
+
+**Given:**
+- Flash access time: 35 ns (a model value)
+- Cycles per read $= \lceil t_{acc} / t_{clk} \rceil$; wait states = cycles $- 1$
+- Clocks: 24, 48 and 72 MHz
+
+**Find:** the wait states and the Flash reads a second at each clock, and the reads a second from SRAM at 72 MHz.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **24 MHz.** $t_{clk} = 41.7$ ns, longer than 35 ns: 1 cycle, 0 wait states, $24 / 1 = 24$ million reads a second. ✅
+
+2. **48 MHz.** $t_{clk} = 20.8$ ns, and $35 / 20.8 = 1.68$: 2 cycles, 1 wait state, $48 / 2 = 24$ million reads a second. ✅
+
+3. **72 MHz.** $t_{clk} = 13.9$ ns, and $35 / 13.9 = 2.52$: 3 cycles, 2 wait states, $72 / 3 = 24$ million reads a second. ✅
+
+4. **SRAM at 72 MHz.** One cycle per read: 72 million reads a second, three times the Flash rate. ✅
+
+5. **Answer and check.** <span data-check="0" data-unit="" data-tol="0" data-label="Wait states at 24 MHz" /> <span data-check="1" data-unit="" data-tol="0" data-label="Wait states at 48 MHz" /> <span data-check="2" data-unit="" data-tol="0" data-label="Wait states at 72 MHz" /> <span data-check="24" data-unit="million reads/s" data-label="Flash reads at 72 MHz" /> <span data-check="72" data-unit="million reads/s" data-label="SRAM reads at 72 MHz" /> The wait states are 0, 1 and 2, the same steps the STM32F103 reference manual gives. Flash gives 24 million reads a second at every clock, so a faster clock alone does not speed up code that waits for Flash. Check: this is why the chip reads 64 bits of Flash at a time into a prefetch buffer, and why a short, hot loop can be copied to SRAM. ✅
+
+</Steps>
+
+</details>
+
 ## Engineering problems
 
 <InArticleAd />
