@@ -486,7 +486,7 @@ A pump vibration monitor on a 72 MHz STM32 reads its ADC 100,000 times a second.
 
 4. **DMA entry and exit.** $195.3 \times 24 = 4688$ cycles a second, which is 0.0065 percent of the CPU. ✅
 
-5. **Answer and check.** <span data-check="11.7" data-unit="%" data-label="CPU share, one interrupt per sample" /> <span data-check="3.33" data-unit="%" data-label="Share to enter and leave" /> <span data-check="195.3" data-unit="/s" data-label="DMA interrupts" /> <span data-check="0.0065" data-unit="%" data-label="Share with DMA" /> One interrupt per sample takes 11.7 percent of the CPU only to move data, and the DMA version gives almost all of it back to the FFT. Check: the DMA hardware still moves every sample, but it uses the bus, not the CPU's instructions. Use the half-full interrupt as well, so the CPU processes one half while DMA fills the other. ✅
+5. **Answer and check.** <span data-check="11.7" data-unit="%" data-label="CPU share, one interrupt per sample" /> <span data-check="3.33" data-unit="%" data-label="Share to enter and leave" /> <span data-check="195.3" data-unit="/s" data-label="DMA interrupts" /> <span data-check="0.0065" data-unit="%" data-label="Share with DMA" /> One interrupt per sample takes 11.7 percent of the CPU only to move data, and the DMA version returns almost all of it to the FFT. Check: the DMA hardware still moves every sample, but it uses the bus, not the CPU's instructions. Use the half-full interrupt as well, so the CPU processes one half while DMA fills the other. ✅
 
 </Steps>
 
