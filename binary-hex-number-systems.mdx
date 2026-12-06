@@ -599,7 +599,7 @@ A water meter sends one short radio message a day to save its battery. The four 
 
    $$\frac{2^{24}}{600 \times 365} = 76.6\ \text{years}$$ ✅
 
-6. **Answer and check.** <span data-check="155547" data-unit="L" data-tol="0" data-label="Volume" /> <span data-check="3.0" data-unit="V" data-label="Battery voltage" /> <span data-check="1" data-unit="" data-tol="0" data-label="Leak flag" /> <span data-check="0" data-unit="" data-tol="0" data-label="Tamper flag" /> <span data-check="76.6" data-unit="years" data-label="Time before the volume returns to 0" /> The meter has counted 155,547 L, its battery is at 3.0 V, and it reports a leak but no tamper. Check: packing the values back, `(155547 << 8) | (10 << 4) | (1 << 3)`, gives `0x025F9BA8` again. The 24-bit field lasts longer than the meter, so it needs no rollover code. ✅
+6. **Answer and check.** <span data-check="155547" data-unit="L" data-tol="0" data-label="Volume" /> <span data-check="3.0" data-unit="V" data-label="Battery voltage" /> <span data-check="1" data-unit="" data-tol="0" data-label="Leak flag" /> <span data-check="0" data-unit="" data-tol="0" data-label="Tamper flag" /> <span data-check="76.6" data-unit="years" data-label="Time before the volume returns to 0" /> The meter has counted 155,547 L, its battery is at 3.0 V, and it reports a leak but no tamper. Check: packing the values again, `(155547 << 8) | (10 << 4) | (1 << 3)`, gives `0x025F9BA8` again. The 24-bit field lasts longer than the meter, so it needs no rollover code. ✅
 
 </Steps>
 
