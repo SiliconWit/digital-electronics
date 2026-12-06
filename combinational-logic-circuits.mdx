@@ -408,6 +408,117 @@ The circuit is simple but slow for wide numbers. Modern processors use carry-loo
 | 11 (3) | 01 (1) | 100 (4) |
 | 11 (3) | 11 (3) | 110 (6) |
 
+## Practice problems
+
+Each problem uses combinational logic built from gates: a code converter made of XOR gates, a decoder for a display found with a Karnaugh map, and a parity generator.
+
+### Problem 1: The position of a sliding gate from a Gray code encoder
+
+A sliding gate 6.4 m long has a 4-bit absolute encoder on its drive. The encoder gives a Gray code, so only one bit changes between two positions next to each other. The controller converts the code to binary with XOR gates. Each count is 0.4 m of travel, and the encoder now reads 1101.
+
+**Given:**
+- Gray code $G_3 G_2 G_1 G_0 = 1101$
+- Conversion: $B_3 = G_3$, then $B_i = B_{i+1} \oplus G_i$
+- 0.4 m per count; count 0 is the closed gate
+
+**Find:** the binary value, the position of the gate, the number of XOR gates the converter needs, and how many bits change between counts 7 and 8 in plain binary.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **Convert bit by bit.**
+
+   $$B_3 = 1, \quad B_2 = 1 \oplus 1 = 0, \quad B_1 = 0 \oplus 0 = 0, \quad B_0 = 0 \oplus 1 = 1$$
+
+   The binary value is 1001, which is 9. ✅
+
+2. **Position.** $9 \times 0.4\ \text{m} = 3.6$ m from the closed end. ✅
+
+3. **Gates.** $B_3$ needs no gate, and $B_2$, $B_1$, $B_0$ need one XOR gate each, so 3 gates. ✅
+
+4. **Why Gray code.** In plain binary, 7 is 0111 and 8 is 1000, so all 4 bits change. If the encoder is read while they change, it can show any of the 16 values. In Gray code only one bit changes, so a read during the change gives 7 or 8 and nothing else. ✅
+
+5. **Answer and check.** <span data-check="9" data-unit="" data-tol="0" data-label="Binary value" /> <span data-check="3.6" data-unit="m" data-label="Gate position" /> <span data-check="3" data-unit="" data-tol="0" data-label="XOR gates" /> <span data-check="4" data-unit="" data-tol="0" data-label="Bits that change from 7 to 8 in binary" /> Gray code 1101 is binary 1001, so the gate is 3.6 m open. Check: a script that converts all 16 Gray codes with this XOR chain gets back 0 to 15 in order, and each step from one count to the next changes exactly one Gray bit. ✅
+
+</Steps>
+
+</details>
+
+### Problem 2: One segment of a run-hour display
+
+A borehole pump panel shows its run hours on 7-segment digits. Each digit comes from a 4-bit BCD value $ABCD$, with $A$ the most significant bit. Segment a, the top bar, is lit for the digits 0, 2, 3, 5, 6, 7, 8 and 9. The values 10 to 15 never occur, so they are don't cares.
+
+```text
+        CD=00  CD=01  CD=11  CD=10
+  AB=00   1      0      1      1
+  AB=01   0      1      1      1
+  AB=11   X      X      X      X
+  AB=10   1      1      X      X
+```
+
+**Given:**
+- Segment a is 1 for the digits 0, 2, 3, 5, 6, 7, 8, 9 and 0 for 1 and 4
+- Don't cares: 10 to 15
+
+**Find:** the simplest sum of products for segment a, the number of product terms, and the form with an XNOR gate.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **Group of 8 for A.** The rows $AB = 10$ and $AB = 11$ hold 8 and 9 and six don't cares. Together they give the term $A$. ✅
+
+2. **Group of 8 for C.** The two right columns, $CD = 11$ and $CD = 10$, hold 2, 3, 6, 7 and four don't cares. They give $C$. ✅
+
+3. **Group of 4 for BD.** The cells with $B = 1$ and $D = 1$ hold 5, 7, 13 and 15. They give $BD$. ✅
+
+4. **Group of 4 for the corners.** The four corners, $B = 0$ and $D = 0$, hold 0, 2, 8 and 10. They give $\overline{B}\,\overline{D}$. ✅
+
+5. **Write the sum.**
+
+   $$a = A + C + BD + \overline{B}\,\overline{D} = A + C + \overline{B \oplus D}$$
+
+   $BD + \overline{B}\,\overline{D}$ is 1 when $B$ and $D$ are equal, which is the XNOR of $B$ and $D$. ✅
+
+6. **Answer and check.** <span data-check="4" data-unit="" data-tol="0" data-label="Product terms" /> Segment a is $A + C + BD + \overline{B}\,\overline{D}$, four terms in place of eight minterms, or one XNOR gate and a 3-input OR gate. Check: a script that tries every digit from 0 to 9 gives a lit segment for 0, 2, 3, 5, 6, 7, 8, 9 and a dark one for 1 and 4, with both forms. The don't cares let the groups grow to 4 and 8 cells, so the terms are short. ✅
+
+</Steps>
+
+</details>
+
+### Problem 3: A parity bit on a cold room sensor link
+
+A cold room sends one data byte at a time from a sensor board to a display over a long cable. An even parity bit goes with each byte, so the 9 bits always hold an even number of ones. The board makes the parity bit with XOR gates, each with a delay of 10 ns. One byte sent is `0xB6`, and the display receives `0xB4` with the parity bit that was sent.
+
+**Given:**
+- Sent byte: `0xB6` = 1011 0110
+- Received byte: `0xB4` = 1011 0100, with the same parity bit
+- XOR gate delay: 10 ns
+
+**Find:** the parity bit for `0xB6`, the result of the check at the display, the number of 2-input XOR gates for 8 bits, and the delay of a tree and of a chain of those gates.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **Parity bit.** 1011 0110 has 5 ones. An odd count needs a parity bit of 1 to make it even, so $P = 1$. ✅
+
+2. **Check at the display.** 1011 0100 has 4 ones, and with $P = 1$ the 9 bits hold 5 ones. The XOR of all 9 bits is 1, not 0, so the display knows that the byte is wrong. ✅
+
+3. **Gates.** Each 2-input XOR gate takes 2 signals and gives 1, so 8 bits need $8 - 1 = 7$ gates. ✅
+
+4. **Tree and chain.** A tree XORs pairs: 4 gates, then 2, then 1, so 3 levels and $3 \times 10 = 30$ ns. A chain passes the signal through all 7 gates: $7 \times 10 = 70$ ns. ✅
+
+5. **Answer and check.** <span data-check="1" data-unit="" data-tol="0" data-label="Parity bit" /> <span data-check="1" data-unit="" data-tol="0" data-label="Check result" /> <span data-check="7" data-unit="" data-tol="0" data-label="XOR gates" /> <span data-check="30" data-unit="ns" data-label="Tree delay" /> <span data-check="70" data-unit="ns" data-label="Chain delay" /> The parity bit is 1, and the check gives 1, so the display rejects the byte and waits for the next one. Check: a script that compares the tree with a count of ones for all 256 bytes agrees every time. If two bits change, the count stays even and parity misses the error; a CRC is needed for that. ✅
+
+</Steps>
+
+</details>
+
 ## Engineering problems
 
 <InArticleAd />
