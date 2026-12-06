@@ -422,6 +422,110 @@ The 12 cycles are the best case. An interrupt arrives later than this when:
 
 So the worst case is the longest handler of higher priority, plus the longest time interrupts are off, plus the 12 cycles. That is the number to compare with your deadline.
 
+## Practice problems
+
+Each problem uses the vector table, the cost of entering and leaving an interrupt, and the ALU and its status flags.
+
+### Problem 1: Finding the handler of a door switch
+
+A cold room controller on an STM32F103 has its door switch on pin PC13. The pin raises the interrupt EXTI15_10, which is number 40 in the list of peripheral interrupts. The handler never runs, and the technician wants to read the vector in memory to see what address it holds. The table starts with 16 system entries, then the peripheral interrupts in order, each entry 4 bytes.
+
+**Given:**
+- Table start: `0x08000000`; 16 system entries of 4 bytes
+- Offset of peripheral interrupt $n$: $\texttt{0x40} + 4n$
+- EXTI15_10: $n = 40$; from the table in this lesson, TIM2 is at `0x00B0` and USART1 at `0x00D4`
+- A bootloader version of the firmware moves the table to `0x08004000`
+
+**Find:** the offset of the EXTI15_10 vector, its address in the normal firmware and with the bootloader, and the interrupt numbers of TIM2 and USART1 from their offsets.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **System entries.** $16 \times 4 = 64$ bytes, which is `0x40`. ✅
+
+2. **Offset of EXTI15_10.**
+
+   $$\texttt{0x40} + 4 \times 40 = 64 + 160 = 224 = \texttt{0xE0}$$ ✅
+
+3. **Addresses.** `0x08000000 + 0xE0` = `0x080000E0` in the normal firmware, and `0x08004000 + 0xE0` = `0x080040E0` with the bootloader. ✅
+
+4. **Check with the table.** TIM2 at `0xB0` = 176: $(176 - 64) / 4 = 28$. USART1 at `0xD4` = 212: $(212 - 64) / 4 = 37$. Both are their numbers in the STM32F103 list. ✅
+
+5. **Answer and check.** <span data-check="224" data-unit="" data-tol="0" data-label="Offset of EXTI15_10" /> <span data-check="134217952" data-unit="" data-tol="0" data-label="Address, normal firmware" /> <span data-check="134234336" data-unit="" data-tol="0" data-label="Address, with bootloader" /> <span data-check="28" data-unit="" data-tol="0" data-label="TIM2 number" /> <span data-check="37" data-unit="" data-tol="0" data-label="USART1 number" /> The vector is at offset `0xE0` (224), address `0x080000E0` (134217952), or `0x080040E0` (134234336) with the bootloader. Read that word in the debugger: if it holds the address of the default handler, the handler name in the code is spelled wrong. If the firmware uses the bootloader, also check that the table offset register points to `0x08004000`. ✅
+
+</Steps>
+
+</details>
+
+### Problem 2: An interrupt for each sample, or DMA
+
+A pump vibration monitor on a 72 MHz STM32 reads its ADC 100,000 times a second. The first firmware raises an interrupt for each sample, and the handler copies the value to a buffer. A second version lets DMA fill a buffer of 512 samples and raises an interrupt only when it is full.
+
+**Given:**
+- Clock: 72 MHz
+- Each interrupt: 12 cycles to enter and 12 cycles to leave (a model value)
+- Handler body that copies one sample: 60 cycles
+- DMA buffer: 512 samples
+
+**Find:** the cycles a second and the share of the CPU for one interrupt per sample, the share used only to enter and leave, the DMA interrupts a second, and the share they use to enter and leave.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **One interrupt per sample.** $12 + 12 + 60 = 84$ cycles each:
+
+   $$84 \times 100000 = 8.4 \times 10^6\ \text{cycles/s}, \qquad \frac{8.4 \times 10^6}{72 \times 10^6} = 11.7\%$$ ✅
+
+2. **Entry and exit alone.** $24 \times 100000 / 72 \times 10^6 = 3.33\%$. ✅
+
+3. **DMA interrupts.** $100000 / 512 = 195.3$ a second. ✅
+
+4. **DMA entry and exit.** $195.3 \times 24 = 4688$ cycles a second, which is 0.0065 percent of the CPU. ✅
+
+5. **Answer and check.** <span data-check="11.7" data-unit="%" data-label="CPU share, one interrupt per sample" /> <span data-check="3.33" data-unit="%" data-label="Share to enter and leave" /> <span data-check="195.3" data-unit="/s" data-label="DMA interrupts" /> <span data-check="0.0065" data-unit="%" data-label="Share with DMA" /> One interrupt per sample takes 11.7 percent of the CPU only to move data, and the DMA version gives almost all of it back to the FFT. Check: the DMA hardware still moves every sample, but it uses the bus, not the CPU's instructions. Use the half-full interrupt as well, so the CPU processes one half while DMA fills the other. ✅
+
+</Steps>
+
+</details>
+
+### Problem 3: Belt speed across a counter wrap
+
+A conveyor encoder gives 4096 counts per turn into a 16-bit timer counter. Every 50 ms the firmware reads the counter and subtracts the last reading. One reading is 1200 after a last reading of 65000, because the counter passed 65535 and started again at 0. The CPU does the subtraction in its 32-bit ALU.
+
+**Given:**
+- Last reading: 65000 (`0xFDE8`); new reading: 1200 (`0x04B0`)
+- 16-bit counter; 4096 counts per turn; read every 50 ms
+- The N flag is bit 31 of the result
+
+**Find:** the 32-bit result of the subtraction and its N flag, the difference kept to 16 bits, the speed in rpm, and the highest speed this method can read.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **32-bit subtraction.** $1200 - 65000 = -63800$, which the ALU holds as `0xFFFF06C8`. Bit 31 is 1, so N = 1: as a signed number the result is negative. ✅
+
+2. **Keep 16 bits.** `0xFFFF06C8 & 0xFFFF` = `0x06C8` = 1736 counts. In C, storing the difference in a `uint16_t` does the same. ✅
+
+3. **Speed.**
+
+   $$n = \frac{1736}{4096} \times \frac{60}{0.05\ \text{s}} = 508.6\ \text{rpm}$$ ✅
+
+4. **Highest speed.** The difference must stay below 65536 counts in 50 ms:
+
+   $$\frac{65535}{4096} \times \frac{60}{0.05} = 19200\ \text{rpm}$$ ✅
+
+5. **Answer and check.** <span data-check="1" data-unit="" data-tol="0" data-label="N flag" /> <span data-check="1736" data-unit="" data-tol="0" data-label="Counts in 50 ms" /> <span data-check="508.6" data-unit="rpm" data-label="Speed" /> <span data-check="19200" data-unit="rpm" data-label="Highest speed" /> The counter moved 1736 counts (`0x06C8`), so the belt pulley turns at 508.6 rpm. Check: from 65000 to 65535 is 535 counts, one more to reach 0, and 1200 after that: $535 + 1 + 1200 = 1736$. A negative N flag on the 32-bit result does not mean the belt runs backwards; the wrap is handled by keeping 16 bits. ✅
+
+</Steps>
+
+</details>
+
 ## Engineering problems
 
 <InArticleAd />
