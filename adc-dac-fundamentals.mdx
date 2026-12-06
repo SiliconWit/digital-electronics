@@ -323,6 +323,139 @@ That is about 11.8 bits of resolution ($\log_2 3600 \approx 11.8$), close to a 1
 
 Resolution is not accuracy. With the 10K and 100 nF filter above, the output ripples by about 41 mV peak to peak at 50 % duty, about 45 of those 0.9 mV steps (**check it** with an oscilloscope on AC coupling). For finer output, add a second RC stage and buffer it with an op-amp, since the 10K is in series with any load.
 
+## Practice problems
+
+Each problem uses the LSB voltage, the ADC transfer function, quantization error, and the output step of a DAC.
+
+### Problem 1: A water tank level from a 4 to 20 mA loop
+
+A water tower has a level transmitter that sends 4 mA when the tank is empty and 20 mA when it is full at 4 m. At the controller, the loop current flows through a 150 Ω resistor, and a 12-bit ADC with a 3.3 V reference reads the voltage across it. One reading is 2400.
+
+**Given:**
+- Loop: 4 mA at 0 m, 20 mA at 4 m
+- Shunt resistor: 150 Ω
+- ADC: 12 bits, $V_{ref} = 3.3$ V, code $= \lfloor V_{in} / V_{ref} \times 4096 \rfloor$
+- Reading: 2400
+
+**Find:** the voltage and the code at 4 mA and at 20 mA, the number of codes between them, the level step of one code, and the level for the reading 2400.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **Voltages at the two ends.**
+
+   $$V_4 = 4\ \text{mA} \times 150\ \Omega = 0.6\ \text{V}, \qquad V_{20} = 20\ \text{mA} \times 150\ \Omega = 3.0\ \text{V}$$ ✅
+
+2. **Codes at the two ends.**
+
+   $$\left\lfloor \frac{0.6}{3.3} \times 4096 \right\rfloor = 744, \qquad \left\lfloor \frac{3.0}{3.3} \times 4096 \right\rfloor = 3723$$
+
+   The tank range uses $3723 - 744 = 2979$ codes. ✅
+
+3. **Level step of one code.**
+
+   $$\frac{4000\ \text{mm}}{2979} = 1.34\ \text{mm}$$ ✅
+
+4. **Level for the reading 2400.**
+
+   $$V = \frac{2400 \times 3.3}{4096} = 1.934\ \text{V}, \qquad I = \frac{1.934}{150} = 12.89\ \text{mA}$$
+
+   $$h = \frac{12.89 - 4}{16} \times 4\ \text{m} = 2.22\ \text{m}$$ ✅
+
+5. **Answer and check.** <span data-check="744" data-unit="" data-tol="0" data-label="Code at 4 mA" /> <span data-check="3723" data-unit="" data-tol="0" data-label="Code at 20 mA" /> <span data-check="2979" data-unit="" data-tol="0" data-label="Codes in the range" /> <span data-check="1.34" data-unit="mm" data-label="Level step" /> <span data-check="2.22" data-unit="m" data-label="Level for code 2400" /> The reading 2400 means 2.22 m of water, and one code is 1.34 mm, much finer than the waves on the water. Check: 12.89 mA is a little more than half of the 16 mA span, and 2.22 m is a little more than half of 4 m. A code far below 744 (for example under 670, which is 3.6 mA) means a broken wire, not an empty tank, so the firmware can tell the two apart. ✅
+
+</Steps>
+
+</details>
+
+### Problem 2: A finer reading from a solar water heater probe
+
+A solar water heater controller on an ATmega328P reads an LM35 sensor, which gives 10 mV per °C. The firmware uses the 5 V supply as the reference, and the display jumps in steps of about half a degree. A technician wants to know what the internal 1.1 V reference would give, and what averaging 16 readings would add.
+
+**Given:**
+- Sensor: 10 mV/°C; tank water 20 °C to 90 °C
+- ADC: 10 bits; reference 5 V or 1.1 V
+- One conversion: 13 ADC clocks at 125 kHz
+- Averaging $4^k$ readings with at least 1 LSB of noise adds $k$ bits
+
+**Find:** the LSB in °C and the largest quantization error for each reference, the top temperature the 1.1 V reference can read, the LSB in °C after averaging 16 readings, and the time for 16 conversions.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **5 V reference.**
+
+   $$V_{LSB} = \frac{5}{1024} = 4.88\ \text{mV} = 0.488\ ^\circ\text{C}$$
+
+   The largest quantization error is half of it, $\pm 0.244\ ^\circ$C. ✅
+
+2. **1.1 V reference.**
+
+   $$V_{LSB} = \frac{1.1}{1024} = 1.074\ \text{mV} = 0.107\ ^\circ\text{C}$$
+
+   The largest quantization error is $\pm 0.054\ ^\circ$C. ✅
+
+3. **Top of the range.** $1.1\ \text{V} / 10\ \text{mV} = 110\ ^\circ$C, above the hottest water of 90 °C. ✅
+
+4. **Averaging 16 readings.** $16 = 4^2$, so the result has $10 + 2 = 12$ bits:
+
+   $$\frac{1.1}{4096} = 0.269\ \text{mV} = 0.0269\ ^\circ\text{C}$$ ✅
+
+5. **Time for 16 conversions.**
+
+   $$t = 16 \times \frac{13}{125\ \text{kHz}} = 16 \times 104\ \mu\text{s} = 1.664\ \text{ms}$$ ✅
+
+6. **Answer and check.** <span data-check="0.488" data-unit="°C" data-label="LSB, 5 V reference" /> <span data-check="0.244" data-unit="°C" data-label="Quantization error, 5 V reference" /> <span data-check="0.107" data-unit="°C" data-label="LSB, 1.1 V reference" /> <span data-check="0.054" data-unit="°C" data-label="Quantization error, 1.1 V reference" /> <span data-check="110" data-unit="°C" data-label="Top of range, 1.1 V" /> <span data-check="0.0269" data-unit="°C" data-label="LSB after averaging 16" /> <span data-check="1.664" data-unit="ms" data-label="Time for 16 conversions" /> The 1.1 V reference makes the step about 4.5 times smaller, and averaging 16 readings makes it 4 times smaller again, in under 2 ms. Check: the half-degree jumps on the display match the 0.488 °C step of the 5 V reference. The internal reference is only known to about 10 percent, so calibrate it once against a good thermometer. ✅
+
+</Steps>
+
+</details>
+
+### Problem 3: A speed reference for a conveyor drive
+
+A conveyor motor runs from a variable frequency drive that takes 0 to 10 V for 0 to 50 Hz. An STM32F407 sets the speed with its 12-bit DAC and a non-inverting op-amp stage with a 20 kΩ feedback resistor and a 10 kΩ resistor to ground. The operator asks for 30 Hz.
+
+**Given:**
+- DAC: 12 bits, $V_{ref} = 3.3$ V, $V_{DAC} = \text{Code} / 4096 \times V_{ref}$
+- Op-amp gain: $1 + 20\ \text{k}\Omega / 10\ \text{k}\Omega$
+- Drive: 0 to 10 V for 0 to 50 Hz
+- Wanted speed: 30 Hz, so 6 V
+
+**Find:** the gain, the output step in mV and in Hz, the code for 30 Hz and the speed it really gives, and the highest speed the circuit can ask for.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **Gain.** $G = 1 + 20 / 10 = 3$. ✅
+
+2. **Output step.**
+
+   $$\Delta V = \frac{3.3}{4096} \times 3 = 2.417\ \text{mV}, \qquad \Delta f = \frac{2.417\ \text{mV}}{10\ \text{V}} \times 50\ \text{Hz} = 0.0121\ \text{Hz}$$ ✅
+
+3. **Code for 30 Hz.** The DAC must give $6 / 3 = 2$ V:
+
+   $$\text{Code} = \frac{2}{3.3} \times 4096 = 2482.4 \rightarrow 2482$$ ✅
+
+4. **Real speed.**
+
+   $$V_{out} = \frac{2482}{4096} \times 3.3 \times 3 = 5.999\ \text{V}, \qquad f = \frac{5.999}{10} \times 50 = 29.995\ \text{Hz}$$ ✅
+
+5. **Highest speed.** The top code is 4095:
+
+   $$V_{max} = \frac{4095}{4096} \times 3.3 \times 3 = 9.898\ \text{V}, \qquad f_{max} = 49.49\ \text{Hz}$$ ✅
+
+6. **Answer and check.** <span data-check="3" data-unit="" data-tol="0" data-label="Gain" /> <span data-check="2.417" data-unit="mV" data-label="Output step" /> <span data-check="0.0121" data-unit="Hz" data-label="Speed step" /> <span data-check="2482" data-unit="" data-tol="0" data-label="Code for 30 Hz" /> <span data-check="29.995" data-unit="Hz" data-label="Real speed" /> <span data-check="49.49" data-unit="Hz" data-label="Highest speed" /> Write 2482 to the DAC to run the belt at 29.995 Hz, within one step of 30 Hz. Check: a step of 0.012 Hz is far finer than any change the belt can show. The circuit cannot reach 50 Hz, because 3.3 V times 3 is only 9.9 V. If full speed matters, use a gain of 3.05 (for example 20.5 kΩ and 10 kΩ), which gives 10.06 V at the top code, or set the top speed in the drive. ✅
+
+</Steps>
+
+</details>
+
 ## Engineering problems
 
 <InArticleAd />
