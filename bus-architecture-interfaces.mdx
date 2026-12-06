@@ -381,6 +381,127 @@ A logic analyzer records digital signals and shows them as timing diagrams like 
 - TX/RX swapped: no data in either direction
 - Missing ground connection: no data or random noise
 
+## Practice problems
+
+Each problem uses the UART bit time and frame, the baud rate error a receiver can accept, and the clock count of an SPI transfer.
+
+### Problem 1: A baud rate error on a gate controller
+
+A gate controller on an ATmega328P with a 16 MHz crystal talks to a cellular modem at 115200 baud. Some text from the modem arrives as garbage. The UART divides the clock by 16 (normal mode) or by 8 (double-speed mode), then by UBRR + 1.
+
+**Given:**
+- Clock: 16 MHz
+- Normal mode: $\text{UBRR} = \dfrac{f}{16 B} - 1$, rounded; real rate $= \dfrac{f}{16(\text{UBRR} + 1)}$
+- Double-speed mode: the same with 8 in place of 16
+- The stop bit is read 9.5 bit periods after the start edge; keep the error under about 2 to 3 percent
+
+**Find:** UBRR, the real rate and the error in each mode at 115200 baud, how far the stop bit sample moves in each mode, and the error at 9600 baud in normal mode.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **Normal mode.**
+
+   $$\text{UBRR} = \frac{16\ \text{MHz}}{16 \times 115200} - 1 = 7.68 \rightarrow 8, \qquad B = \frac{16\ \text{MHz}}{16 \times 9} = 111111\ \text{baud}$$
+
+   The error is $-3.55$ percent. ✅
+
+2. **Double-speed mode.**
+
+   $$\text{UBRR} = \frac{16\ \text{MHz}}{8 \times 115200} - 1 = 16.36 \rightarrow 16, \qquad B = \frac{16\ \text{MHz}}{8 \times 17} = 117647\ \text{baud}$$
+
+   The error is $+2.12$ percent. ✅
+
+3. **Movement of the stop bit sample.** $9.5 \times 3.55\% = 0.337$ of a bit in normal mode, and $9.5 \times 2.12\% = 0.202$ of a bit in double-speed mode. ✅
+
+4. **At 9600 baud.** UBRR $= 103.17 \rightarrow 103$, so $B = 16\ \text{MHz} / (16 \times 104) = 9615$ baud, an error of $+0.16$ percent. ✅
+
+5. **Answer and check.** <span data-check="8" data-unit="" data-tol="0" data-label="UBRR, normal mode" /> <span data-check="-3.55" data-unit="%" data-label="Error, normal mode" /> <span data-check="16" data-unit="" data-tol="0" data-label="UBRR, double-speed mode" /> <span data-check="2.12" data-unit="%" data-label="Error, double-speed mode" /> <span data-check="0.337" data-unit="bit" data-label="Stop bit shift, normal mode" /> <span data-check="0.202" data-unit="bit" data-label="Stop bit shift, double-speed mode" /> <span data-check="0.16" data-unit="%" data-label="Error at 9600 baud" /> Normal mode is 3.55 percent slow, too much once the modem's own error adds to it, so the garbage is no surprise. Double-speed mode cuts the error to 2.12 percent, which works but has little margin. Check: a 14.7456 MHz crystal gives UBRR = 7 and exactly 115200 baud, which is why that odd crystal value exists. ✅
+
+</Steps>
+
+</details>
+
+### Problem 2: Reading a vibration sensor over SPI
+
+A bearing monitor on a fan reads a three-axis accelerometer over SPI. Each reading is one command byte and six data bytes (two per axis) in one chip-select frame. The sensor gives 3200 readings a second, and its SPI clock can run at up to 5 MHz.
+
+**Given:**
+- Bytes per reading: 1 command + 6 data = 7
+- SPI clock: 5 MHz, or 1 MHz on a long ribbon cable
+- Chip select and software add 3 µs to each reading
+- Rate: 3200 readings a second
+
+**Find:** the time of one reading at each clock, the share of each second the bus is busy, and the data rate in bytes a second.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **Clock pulses.** $7 \times 8 = 56$ pulses for each reading. ✅
+
+2. **Time at 5 MHz.**
+
+   $$t = \frac{56}{5\ \text{MHz}} + 3\ \mu\text{s} = 11.2 + 3 = 14.2\ \mu\text{s}$$ ✅
+
+3. **Busy share at 5 MHz.** $3200 \times 14.2\ \mu\text{s} = 0.0454$, so 4.54 percent. ✅
+
+4. **Time and busy share at 1 MHz.**
+
+   $$t = \frac{56}{1\ \text{MHz}} + 3\ \mu\text{s} = 59\ \mu\text{s}, \qquad 3200 \times 59\ \mu\text{s} = 18.9\%$$ ✅
+
+5. **Data rate.** $3200 \times 6 = 19200$ bytes a second. ✅
+
+6. **Answer and check.** <span data-check="14.2" data-unit="µs" data-label="One reading at 5 MHz" /> <span data-check="4.54" data-unit="%" data-label="Bus busy at 5 MHz" /> <span data-check="59" data-unit="µs" data-label="One reading at 1 MHz" /> <span data-check="18.9" data-unit="%" data-label="Bus busy at 1 MHz" /> <span data-check="19200" data-unit="B/s" data-tol="0" data-label="Data rate" /> At 5 MHz the bus is busy less than 5 percent of the time, so it has room for other chips. On the long cable at 1 MHz it is busy about 19 percent, still enough. Check: five times slower clock but only 4.2 times longer reading, because the fixed 3 µs does not change. Use DMA for the transfer so that the CPU does not wait 59 µs, 3200 times a second. ✅
+
+</Steps>
+
+</details>
+
+### Problem 3: The silent gaps between Modbus frames
+
+A building monitor polls 10 energy meters on an RS-485 line with Modbus RTU, 8 data bits, even parity and one stop bit. Each poll is an 8-byte request and a 9-byte reply. Modbus marks the end of a frame with a silence of 3.5 characters, and above 19200 baud the silence is fixed at 1.75 ms. The team wants to know what moving from 9600 to 38400 baud gives.
+
+**Given:**
+- Bits per character: start + 8 data + parity + stop = 11
+- Per poll: 8 characters out, 9 back, one 3.5-character silence after each frame
+- Silence: $3.5 \times$ character time up to 19200 baud; 1.75 ms above
+- Meter reply delay is ignored
+
+**Find:** the character time and the silence at 9600 baud, the time of one poll and of all 10 meters, and the same at 38400 baud.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **Character time at 9600 baud.**
+
+   $$t_{ch} = \frac{11}{9600} = 1.146\ \text{ms}, \qquad t_{3.5} = 3.5 \times 1.146 = 4.01\ \text{ms}$$ ✅
+
+2. **One poll at 9600 baud.**
+
+   $$t = 17 \times 1.146 + 2 \times 4.01 = 27.5\ \text{ms}$$
+
+   All 10 meters take 275 ms. ✅
+
+3. **At 38400 baud.** $t_{ch} = 11 / 38400 = 0.286$ ms, and the silence is 1.75 ms:
+
+   $$t = 17 \times 0.286 + 2 \times 1.75 = 8.37\ \text{ms}$$
+
+   All 10 meters take 83.7 ms. ✅
+
+4. **Share of the silences.** At 9600 baud the silences are 29.2 percent of a poll. At 38400 baud they are 41.8 percent. ✅
+
+5. **Answer and check.** <span data-check="1.146" data-unit="ms" data-label="Character time, 9600" /> <span data-check="4.01" data-unit="ms" data-label="Silence, 9600" /> <span data-check="275" data-unit="ms" data-label="10 meters, 9600" /> <span data-check="83.7" data-unit="ms" data-label="10 meters, 38400" /> A full round of 10 meters drops from 275 ms to 83.7 ms. Four times the baud rate gives only 3.3 times faster polling, because the fixed silences take a larger share. Check: in a real system each meter also needs some milliseconds to answer, which reduces the gain further, so measure the cycle with a logic analyzer before you change every meter. ✅
+
+</Steps>
+
+</details>
+
 ## Engineering problems
 
 <InArticleAd />
