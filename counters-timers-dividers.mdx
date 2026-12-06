@@ -390,6 +390,118 @@ Connect the two halves of the 74HC393 in cascade for an 8-bit divider:
 
 If you feed in 1 kHz, pin 8 outputs approximately 3.9 Hz ($1000 / 256$), which is slow enough to see an LED blink.
 
+## Practice problems
+
+Each problem uses a counter driven by a known clock, a prescaler in front of it, and the limit of a 12-bit or 16-bit count.
+
+### Problem 1: Two ways to measure wind speed
+
+A weather station on a farm has a cup anemometer that gives one pulse per turn. The wind speed in m/s is 0.7 times the pulse frequency in Hz. The firmware can count pulses during a fixed gate time, or it can measure the time between two pulses with a timer that counts a 1 MHz clock. Either way the count can be wrong by one.
+
+**Given:**
+- Wind speed: $v = 0.7 \times f$
+- Wind of 7 m/s, so $f = 10$ Hz
+- Method A: count pulses for a gate time of 1 s
+- Method B: count a 1 MHz clock for one period of the pulses
+- Both counts: $\pm 1$
+
+**Find:** the count and the error of each method at 10 Hz, the smallest wind step that method A can show, and the frequency where both methods have the same error.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **Method A.** In 1 s there are $10 \times 1 = 10$ pulses. One count is 10 percent of the reading, so the wind step is $0.7 \times 1 = 0.7$ m/s. ✅
+
+2. **Method B.** One period is 0.1 s, so the timer counts
+
+   $$N = \frac{1\ \text{MHz}}{10\ \text{Hz}} = 100000$$
+
+   One count is 0.001 percent of the reading. ✅
+
+3. **Equal error.** Method A has an error of $1 / (f\,T_g)$ and method B of $f / f_{clk}$. They are equal when
+
+   $$f = \sqrt{\frac{f_{clk}}{T_g}} = \sqrt{\frac{10^6}{1}} = 1000\ \text{Hz}$$
+
+   At 1000 Hz both errors are 0.1 percent. ✅
+
+4. **Answer and check.** <span data-check="10" data-unit="" data-tol="0" data-label="Count, method A" /> <span data-check="10" data-unit="%" data-label="Error, method A" /> <span data-check="0.7" data-unit="m/s" data-label="Wind step, method A" /> <span data-check="100000" data-unit="" data-tol="0" data-label="Count, method B" /> <span data-check="0.001" data-unit="%" data-label="Error, method B" /> <span data-check="1000" data-unit="Hz" data-label="Equal error frequency" /> For a slow signal such as wind, measure the period: method B is 10000 times finer at 10 Hz. Check: counting pulses only wins above 1000 Hz, far above any anemometer. In very light wind the period becomes long, so method B also needs a time limit for "no wind". ✅
+
+</Steps>
+
+</details>
+
+### Problem 2: A watchdog for a pump controller
+
+A borehole pump controller on an STM32F103 uses its independent watchdog. The watchdog is a 12-bit down counter clocked by the internal LSI oscillator through a prescaler. If the firmware does not reload it in time, it resets the chip, so a stuck program cannot leave the pump running. The LSI is 40 kHz in theory, but between 30 kHz and 60 kHz on a real chip.
+
+**Given:**
+- Prescaler: 64; reload value RL from 0 to 4095
+- Time-out: $t = 64 \times (\text{RL} + 1) / f_{LSI}$
+- Wanted time-out: 2 s at 40 kHz
+- LSI range: 30 kHz to 60 kHz
+- The main loop takes at most 0.8 s
+
+**Find:** the tick time, RL for 2 s, the shortest and longest time-out over the LSI range, and the longest time-out possible with this prescaler.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **Tick time.** $64 / 40\ \text{kHz} = 1.6$ ms. ✅
+
+2. **Reload value.**
+
+   $$\text{RL} = \frac{2\ \text{s} \times 40\ \text{kHz}}{64} - 1 = 1249$$ ✅
+
+3. **Range of the time-out.**
+
+   $$t_{min} = \frac{64 \times 1250}{60\ \text{kHz}} = 1.333\ \text{s}, \qquad t_{max} = \frac{64 \times 1250}{30\ \text{kHz}} = 2.667\ \text{s}$$ ✅
+
+4. **Longest time-out.** With RL = 4095: $64 \times 4096 / 40\ \text{kHz} = 6.55$ s. ✅
+
+5. **Answer and check.** <span data-check="1.6" data-unit="ms" data-label="Tick time" /> <span data-check="1249" data-unit="" data-tol="0" data-label="Reload value" /> <span data-check="1.333" data-unit="s" data-label="Shortest time-out" /> <span data-check="2.667" data-unit="s" data-label="Longest time-out" /> <span data-check="6.55" data-unit="s" data-label="Longest possible time-out" /> Set RL to 1249. On a fast LSI the watchdog fires after 1.333 s, still longer than the 0.8 s loop, so a healthy program never causes a reset. Check: design for the shortest time-out, not the nominal 2 s. A stuck program stops the pump within 2.667 s at worst. ✅
+
+</Steps>
+
+</details>
+
+### Problem 3: A timer prescaler for a slow fan
+
+A cooling fan in a cold room has a tachometer wire that gives 2 pulses per turn. An STM32 timer with a 16-bit counter and a 72 MHz clock captures the time between pulses. The fan runs from 300 rpm to 3000 rpm. With a 1 MHz count clock, the readings at low speed are wrong.
+
+**Given:**
+- Timer clock: 72 MHz; count clock $= 72\ \text{MHz} / (\text{PSC} + 1)$
+- Counter: 16 bits, largest count 65535
+- Fan: 2 pulses per turn, 300 rpm to 3000 rpm
+
+**Find:** the longest pulse period, the count at 1 MHz and why it fails, the smallest PSC that fits, its count clock, the counts at the two speeds, and the resolution at full speed.
+
+<details>
+<summary>**Solution**</summary>
+
+<Steps>
+
+1. **Longest period.** At 300 rpm: $300 / 60 \times 2 = 10$ Hz, a period of 100 ms. ✅
+
+2. **At 1 MHz.** The period needs 100000 counts, but the counter returns to 0 after 65536 counts (65.5 ms), so the reading is wrong. ✅
+
+3. **Smallest PSC.**
+
+   $$\text{PSC} + 1 \geq \frac{72\ \text{MHz}}{65535 / 0.1\ \text{s}} = 109.86 \rightarrow 110, \qquad \text{PSC} = 109$$ ✅
+
+4. **Count clock and counts.** $72\ \text{MHz} / 110 = 654.5$ kHz. At 300 rpm the count is about 65455, which fits. At 3000 rpm (100 Hz, 10 ms) it is about 6545. ✅
+
+5. **Resolution at full speed.** One count in 6545 is 0.0153 percent. ✅
+
+6. **Answer and check.** <span data-check="100" data-unit="ms" data-label="Longest period" /> <span data-check="109" data-unit="" data-tol="0" data-label="PSC" /> <span data-check="654.5" data-unit="kHz" data-label="Count clock" /> <span data-check="65455" data-unit="" data-tol="1" data-label="Count at 300 rpm" /> <span data-check="6545" data-unit="" data-tol="1" data-label="Count at 3000 rpm" /> <span data-check="0.0153" data-unit="%" data-label="Resolution at full speed" /> Use PSC = 109. The slowest period then fills almost the whole 16-bit range, and full speed is still read to better than 0.02 percent. Check: a fan that stops gives no pulses at all, so the firmware must treat a counter overflow as 0 rpm, not as a reading. ✅
+
+</Steps>
+
+</details>
+
 ## Engineering problems
 
 <InArticleAd />
